@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">TVBrowser</string>
+    <string name="toolbar_back">Back</string>
+    <string name="toolbar_forward">Forward</string>
+    <string name="toolbar_refresh">Refresh</string>
+    <string name="toolbar_bookmarks">Bookmarks</string>
+    <string name="toolbar_qr">Phone Input</string>
+    <string name="toolbar_cursor">Cursor</string>
+</resources>
