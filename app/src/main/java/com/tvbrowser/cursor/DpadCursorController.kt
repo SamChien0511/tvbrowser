@@ -101,6 +101,7 @@ class DpadCursorController(
     private var dirY: Int = 0
     private var holdStartTimeMs: Long = 0L
     private var lastTickTimeMs: Long = 0L
+    private var lastHoverTimeMs: Long = 0L
     private var isTicking: Boolean = false
     private var clickDownTimeMs: Long = 0L
 
@@ -134,7 +135,10 @@ class DpadCursorController(
                 cursorX = result.nextX
                 cursorY = result.nextY
                 cursorOverlay.setCursorPosition(cursorX, cursorY)
-                dispatchHoverEvent(cursorX, cursorY, now)
+                if (now - lastHoverTimeMs >= 80L) {
+                    lastHoverTimeMs = now
+                    dispatchHoverEvent(cursorX, cursorY, now)
+                }
             }
 
             if (result.scrollDx != 0 || result.scrollDy != 0) {

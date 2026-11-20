@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- TV Screen Frame -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M26,32 L82,32 A4,4 0 0,1 86,36 L86,70 A4,4 0 0,1 82,74 L26,74 A4,4 0 0,1 22,70 L22,36 A4,4 0 0,1 26,32 Z"
+        android:strokeColor="#60A5FA"
+        android:strokeWidth="3.2" />
+
+    <!-- TV Stand -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M42,78 L66,78 L69,82 L39,82 Z" />
+
+    <!-- Play Triangle -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M47,43 L68,53 L47,63 Z" />
+
+    <!-- Browser Pointer Accent -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M67,56 L79,61 L73,64 L76,71 L72,73 L69,66 L64,70 Z"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="1.2" />
+</vector>

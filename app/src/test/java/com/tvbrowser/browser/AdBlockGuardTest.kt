@@ -24,7 +24,15 @@ class AdBlockGuardTest {
     @Test
     fun `detects known ad hosts and subdomains`() {
         assertTrue(AdBlockGuard.isAdHost("doubleclick.net"))
-        assertTrue(AdBlockGuard.isAdHost("ads.popads.net"))
+        assertTrue(AdBlockGuard.isAdHost("doubleclick.net."))
+        assertTrue(AdBlockGuard.isAdHost("ADS.POPADS.NET"))
+        assertTrue(AdBlockGuard.isAdHost("swarmcloud.net"))
+        assertTrue(AdBlockGuard.isAdHost("tracker.swarmcloud.net"))
+        assertTrue(AdBlockGuard.isAdHost("cdnbye.com"))
+        assertTrue(AdBlockGuard.isAdHost("p2pengine.net"))
+        assertFalse(AdBlockGuard.isAdHost("notdoubleclick.net"))
+        assertFalse(AdBlockGuard.isAdHost(""))
+        assertFalse(AdBlockGuard.isAdHost(null))
         assertFalse(AdBlockGuard.isAdHost("www.kubb.tv"))
         assertFalse(AdBlockGuard.isAdHost("ub1818.com"))
     }

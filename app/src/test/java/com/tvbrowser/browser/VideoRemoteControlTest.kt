@@ -53,6 +53,12 @@ class VideoRemoteControlTest {
         assertTrue(toggleJs.contains("v.paused"))
         assertTrue(toggleJs.contains("v.play()"))
         assertTrue(toggleJs.contains("v.pause()"))
+        assertTrue(toggleJs.contains("return true"))
+        assertTrue(toggleJs.contains("return false"))
+
+        val autoFsJs = VideoRemoteControl.buildAutoFullscreenScript()
+        assertTrue(autoFsJs.contains("addEventListener('load'"))
+        assertTrue(autoFsJs.contains("requestFullscreen"))
 
         val seekJs = VideoRemoteControl.buildSeekScript(10)
         assertTrue(seekJs.contains("v.currentTime + (10)"))
@@ -76,6 +82,20 @@ class VideoRemoteControlTest {
         val hideJs = VideoRemoteControl.buildHideWebControlsScript()
         assertTrue(hideJs.contains("__tvb_hide_controls"))
         assertTrue(hideJs.contains("-webkit-media-controls"))
+
+        val showJs = VideoRemoteControl.buildShowWebControlsScript()
+        assertTrue(showJs.contains("__tvb_hide_controls"))
+        assertTrue(showJs.contains("removeChild"))
+
+        val findTargetJs = VideoRemoteControl.buildFindFullscreenTargetScript()
+        assertTrue(findTargetJs.contains(".art-control-fullscreen"))
+        assertTrue(findTargetJs.contains(".dplayer-full-icon"))
+        assertTrue(findTargetJs.contains(".vjs-fullscreen-control"))
+        assertTrue(findTargetJs.contains("innerWidth"))
+
+        val enterFsJs = VideoRemoteControl.buildEnterFullscreenScript()
+        assertTrue(enterFsJs.contains("requestFullscreen"))
+        assertTrue(enterFsJs.contains("webkitEnterFullscreen"))
     }
 
     @Test

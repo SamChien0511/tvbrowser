@@ -1,9 +1,11 @@
 package com.tvbrowser
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.tvbrowser.browser.BrowserWebView
 import com.tvbrowser.browser.BrowserWebViewClient
@@ -37,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private var bookmarksDialog: BookmarksDialog? = null
     private var qrInputDialog: QrInputDialog? = null
     private var urlInputDialog: UrlInputDialog? = null
+    private var lastUrl: String = "https://ub1818.com"
+    private var lastRendererCrashMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         initLocalHttpServer()
 
         val initialUrl = bookmarksManager.getBookmarks().firstOrNull()?.url ?: "https://ub1818.com"
+        lastUrl = initialUrl
         webView.loadUrl(initialUrl)
         toolbar.show(requestFocus = false, autoHide = true)
     }
@@ -113,11 +118,24 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = BrowserWebViewClient(
             onPageStartedCallback = { url ->
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    lastUrl = url
+                }
                 toolbar.updatePageInfo(webView.title.orEmpty(), url)
             },
             onPageFinishedCallback = { url, canGoBack, canGoForward ->
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    lastUrl = url
+                }
                 toolbar.updatePageInfo(webView.title.orEmpty(), url)
                 toolbar.updateNavigationState(canGoBack, canGoForward)
+            },
+            onRenderProcessGoneCallback = {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        recoverFromRendererCrash()
+                    }
+                }
             }
         )
 
@@ -163,6 +181,16 @@ class MainActivity : AppCompatActivity() {
             override fun onUaToggled() {
                 val nextMode = webView.toggleUserAgent(reloadPage = true)
                 toolbar.setDesktopUserAgent(nextMode == BrowserWebView.UserAgentMode.DESKTOP)
+            }
+
+            override fun onFullscreenClicked() {
+                videoChromeClient.requestVideoFullscreen(webView) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        R.string.msg_no_fullscreen_video,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
 
             override fun onVisibilityChanged(visible: Boolean) {
@@ -293,6 +321,20 @@ class MainActivity : AppCompatActivity() {
                         toolbar.hide()
                         return true
                     }
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> {
+                        if (!toolbar.hasFocus()) {
+                            toolbar.focusToolbar()
+                            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                            ) {
+                                return true
+                            }
+                        }
+                    }
                 }
             }
             return super.dispatchKeyEvent(event)
@@ -327,6 +369,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun recoverFromRendererCrash() {
+        val now = android.os.SystemClock.uptimeMillis()
+        val rapidCrash = (now - lastRendererCrashMs) < 10_000L
+        lastRendererCrashMs = now
+
+        videoChromeClient.exitFullscreen()
+        cursorController.release()
+        binding.webviewContainer.removeAllViews()
+        runCatching { webView.destroy() }
+
+        val matchParent = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        webView = BrowserWebView(this)
+        binding.webviewContainer.addView(webView, matchParent)
+
+        val currentMode = cursorController.mode
+        cursorController = DpadCursorController(
+            targetView = webView,
+            cursorOverlay = cursorOverlay,
+            onModeChanged = { mode ->
+                toolbar.setCursorMode(mode == DpadCursorController.NavigationMode.CURSOR)
+            }
+        )
+        cursorController.setViewportSize(
+            binding.webviewContainer.width,
+            binding.webviewContainer.height
+        )
+        cursorController.setMode(currentMode)
+
+        webView.webChromeClient = videoChromeClient
+        webView.webViewClient = webViewClient
+        if (rapidCrash) {
+            Toast.makeText(this, "Low memory: please reopen page from Bookmarks", Toast.LENGTH_LONG).show()
+            toolbar.show(requestFocus = true, autoHide = false)
+        } else {
+            Toast.makeText(this, "WebView recovered from low memory", Toast.LENGTH_SHORT).show()
+            webView.loadUrl(lastUrl)
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::webView.isInitialized) {
+            webView.clearCache(false)
+        }
     }
 
     override fun onResume() {

@@ -6,4 +6,6 @@
     <string name="toolbar_bookmarks">Bookmarks</string>
     <string name="toolbar_qr">Phone Input</string>
     <string name="toolbar_cursor">Cursor</string>
+    <string name="toolbar_fullscreen">全螢幕</string>
+    <string name="msg_no_fullscreen_video">未偵測到可全螢幕播放的影片</string>
 </resources>

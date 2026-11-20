@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -94,7 +95,11 @@ object AdBlockGuard {
         "adsterra.com",
         "hilltopads.net",
         "clickadu.com",
-        "mgid.com"
+        "mgid.com",
+        // WebRTC P2P HLS engines that buffer video segments in JS RAM on low-memory TVs
+        "swarmcloud.net",
+        "cdnbye.com",
+        "p2pengine.net"
     )
 
     fun isAllowedScheme(url: String): Boolean {
@@ -110,10 +115,17 @@ object AdBlockGuard {
 
     fun isAdHost(host: String?): Boolean {
         if (host.isNullOrBlank()) return false
-        val normalized = host.lowercase(Locale.US).trimEnd('.')
-        return BLOCKED_AD_HOSTS.any { blocked ->
-            normalized == blocked || normalized.endsWith(".$blocked")
+        val end = if (host.endsWith('.')) host.length - 1 else host.length
+        if (end <= 0) return false
+        val normalized = (if (end == host.length) host else host.substring(0, end)).lowercase(Locale.US)
+        for (blocked in BLOCKED_AD_HOSTS) {
+            if (normalized == blocked) return true
+            val prefixLen = normalized.length - blocked.length
+            if (prefixLen >= 2 && normalized[prefixLen - 1] == '.' && normalized.endsWith(blocked)) {
+                return true
+            }
         }
+        return false
     }
 
     fun shouldBlockNavigation(
@@ -169,7 +181,8 @@ object AdBlockGuard {
  */
 class BrowserWebViewClient(
     private val onPageStartedCallback: ((url: String) -> Unit)? = null,
-    private val onPageFinishedCallback: ((url: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit)? = null
+    private val onPageFinishedCallback: ((url: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit)? = null,
+    private val onRenderProcessGoneCallback: ((didCrash: Boolean) -> Unit)? = null
 ) : WebViewClient() {
 
     @Volatile
@@ -224,6 +237,7 @@ class BrowserWebViewClient(
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
+        view?.evaluateJavascript(DISABLE_WEBRTC_P2P_JS, null)
         if (!url.isNullOrBlank()) {
             currentHost = AdBlockGuard.extractHost(url)
             onPageStartedCallback?.invoke(url)
@@ -232,6 +246,7 @@ class BrowserWebViewClient(
 
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
+        view?.evaluateJavascript(DISABLE_WEBRTC_P2P_JS, null)
         view?.evaluateJavascript(VideoRemoteControl.buildAutoFullscreenScript(), null)
         val resolvedUrl = url ?: view?.url.orEmpty()
         onPageFinishedCallback?.invoke(
@@ -241,7 +256,19 @@ class BrowserWebViewClient(
         )
     }
 
+    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+        val didCrash = detail?.didCrash() == true
+        Log.e(TAG, "WebView render process gone (didCrash=$didCrash)")
+        onRenderProcessGoneCallback?.invoke(didCrash)
+        return true
+    }
+
     companion object {
         private const val TAG = "BrowserWebViewClient"
+        private const val DISABLE_WEBRTC_P2P_JS =
+            "(function(){try{window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;" +
+                "if(window.Hls&&window.Hls.DefaultConfig){var c=window.Hls.DefaultConfig;" +
+                "c.maxBufferLength=15;c.maxMaxBufferLength=30;c.backBufferLength=10;}" +
+                "}catch(e){}})();"
     }
 }

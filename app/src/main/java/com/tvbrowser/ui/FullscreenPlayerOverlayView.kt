@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.SeekBar
+import com.tvbrowser.R
 import com.tvbrowser.databinding.ViewFullscreenPlayerOsdBinding
 import java.util.Locale
 
@@ -37,6 +38,7 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
     private var autoHideEnabled: Boolean = true
     private var durationSeconds: Double = 0.0
     private var isScrubbing: Boolean = false
+    private var lastPaused: Boolean? = null
 
     private val autoHideRunnable = Runnable {
         if (autoHideEnabled && isOsdVisible()) {
@@ -218,8 +220,17 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
         val safeBuffered = sanitizeSeconds(bufferedSec)
         durationSeconds = safeDuration
 
-        binding.tvStatusBadge.text = if (paused) "Paused" else "Playing"
-        binding.btnPlayPause.text = if (paused) "Play" else "Pause"
+        if (lastPaused != paused) {
+            lastPaused = paused
+            binding.tvStatusBadge.text = if (paused) "Paused" else "Playing"
+            binding.btnPlayPause.text = if (paused) "Play" else "Pause"
+            binding.btnPlayPause.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                if (paused) R.drawable.ic_play else R.drawable.ic_pause,
+                0,
+                0,
+                0
+            )
+        }
 
         val safeRate = if (playbackRate.isFinite() && playbackRate > 0.0) playbackRate else 1.0
         binding.btnSpeed.text = formatPlaybackRate(safeRate)

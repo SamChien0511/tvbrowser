@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -38,6 +41,15 @@ object VideoRemoteControl {
         val paused: Boolean,
         val playbackRate: Double,
         val bufferedEnd: Double
+    )
+
+    data class FullscreenTarget(
+        val found: Boolean,
+        val kind: String,
+        val x: Double,
+        val y: Double,
+        val vw: Double,
+        val vh: Double
     )
 
     const val DEFAULT_SEEK_SECONDS = 10
@@ -98,7 +110,8 @@ object VideoRemoteControl {
             (function() {
                 $FIND_VIDEO_JS
                 var v = findVideo(document);
-                if (v) { $actionExpr }
+                if (v) { $actionExpr return true; }
+                return false;
             })();
         """.trimIndent()
     }
@@ -197,6 +210,121 @@ object VideoRemoteControl {
         """.trimIndent()
     }
 
+    fun buildShowWebControlsScript(): String {
+        return """
+            (function() {
+                function removeCss(doc) {
+                    if (!doc) return;
+                    var el = doc.getElementById('__tvb_hide_controls');
+                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                }
+                removeCss(document);
+                var frames = document.querySelectorAll('iframe');
+                for (var j = 0; j < frames.length; j++) {
+                    try {
+                        var inner = frames[j].contentDocument || frames[j].contentWindow.document;
+                        if (inner) removeCss(inner);
+                    } catch (e) {}
+                }
+            })();
+        """.trimIndent()
+    }
+
+    fun buildFindFullscreenTargetScript(): String {
+        return """
+            (function() {
+                var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+                var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+                var btnSelector = '.art-control-fullscreen, .art-icon-fullscreenOn, .dplayer-full-icon, .vjs-fullscreen-control, [aria-label*="fullscreen" i], [title*="全屏" i], [title*="全螢幕" i], [class*="fullscreen" i]';
+
+                function isVisible(el, rect) {
+                    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+                    var st = window.getComputedStyle(el);
+                    if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0) return false;
+                    return true;
+                }
+
+                function searchDoc(doc, ox, oy) {
+                    if (!doc) return null;
+                    try {
+                        var btns = doc.querySelectorAll(btnSelector);
+                        for (var i = 0; i < btns.length; i++) {
+                            var r = btns[i].getBoundingClientRect();
+                            if (isVisible(btns[i], r)) {
+                                return { found: true, kind: 'button', x: ox + r.left + r.width / 2, y: oy + r.top + r.height / 2, vw: vw, vh: vh };
+                            }
+                        }
+                    } catch (e) {}
+                    try {
+                        var videos = doc.querySelectorAll('video');
+                        for (var k = 0; k < videos.length; k++) {
+                            var vr = videos[k].getBoundingClientRect();
+                            if (vr && vr.width > 0 && vr.height > 0) {
+                                return { found: true, kind: 'video', x: ox + vr.left + vr.width / 2, y: oy + vr.top + vr.height / 2, vw: vw, vh: vh };
+                            }
+                        }
+                    } catch (e) {}
+                    var frames = doc.querySelectorAll('iframe');
+                    for (var j = 0; j < frames.length; j++) {
+                        try {
+                            var fr = frames[j].getBoundingClientRect();
+                            var inner = frames[j].contentDocument || frames[j].contentWindow.document;
+                            if (inner) {
+                                var found = searchDoc(inner, ox + fr.left, oy + fr.top);
+                                if (found) return found;
+                            }
+                        } catch (e) {}
+                    }
+                    return null;
+                }
+
+                return searchDoc(document, 0, 0) || { found: false, kind: '', x: 0, y: 0, vw: vw, vh: vh };
+            })();
+        """.trimIndent()
+    }
+
+    fun buildEnterFullscreenScript(): String {
+        return """
+            (function() {
+                $FIND_VIDEO_JS
+                var v = findVideo(document);
+                if (!v) return false;
+                try {
+                    if (typeof v.requestFullscreen === 'function') { v.requestFullscreen(); return true; }
+                } catch (e) {}
+                try {
+                    if (typeof v.webkitRequestFullscreen === 'function') { v.webkitRequestFullscreen(); return true; }
+                } catch (e) {}
+                try {
+                    if (typeof v.webkitEnterFullscreen === 'function') { v.webkitEnterFullscreen(); return true; }
+                } catch (e) {}
+                return false;
+            })();
+        """.trimIndent()
+    }
+
+    fun parseFullscreenTargetJson(raw: String?): FullscreenTarget? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        return try {
+            val jsonStr = if (raw.startsWith("\"") && raw.endsWith("\"")) {
+                JSONObject("{\"v\":$raw}").getString("v")
+            } else {
+                raw
+            }
+            val obj = JSONObject(jsonStr)
+            FullscreenTarget(
+                found = obj.optBoolean("found", false),
+                kind = obj.optString("kind", ""),
+                x = obj.optDouble("x", 0.0),
+                y = obj.optDouble("y", 0.0),
+                vw = obj.optDouble("vw", 0.0),
+                vh = obj.optDouble("vh", 0.0)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun parseVideoStateJson(raw: String?): VideoState? {
         if (raw.isNullOrBlank() || raw == "null") return null
         return try {
@@ -280,19 +408,15 @@ object VideoRemoteControl {
                 }
 
                 attachDoc(document);
-                if (typeof MutationObserver === 'function' && document.documentElement) {
-                    var obs = new MutationObserver(function() {
-                        attachDoc(document);
-                        var frames = document.querySelectorAll('iframe');
-                        for (var j = 0; j < frames.length; j++) {
-                            try {
-                                var inner = frames[j].contentDocument || frames[j].contentWindow.document;
-                                if (inner) attachDoc(inner);
-                            } catch (e) {}
-                        }
-                    });
-                    obs.observe(document.documentElement, { childList: true, subtree: true });
-                }
+                document.addEventListener('load', function(ev) {
+                    var t = ev && ev.target;
+                    if (t && t.tagName === 'IFRAME') {
+                        try {
+                            var inner = t.contentDocument || t.contentWindow.document;
+                            if (inner) attachDoc(inner);
+                        } catch (e) {}
+                    }
+                }, true);
             })();
         """.trimIndent()
     }
@@ -439,6 +563,7 @@ class VideoWebChromeClient(
 
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setImmersiveMode(enabled = false)
+        webViewProvider?.invoke()?.evaluateJavascript(VideoRemoteControl.buildShowWebControlsScript(), null)
         onFullscreenChanged?.invoke(false)
     }
 
@@ -598,14 +723,20 @@ class VideoWebChromeClient(
     }
 
     fun togglePlayPause(webView: WebView) {
-        webView.evaluateJavascript(VideoRemoteControl.buildPlayPauseScript(forcePlay = null), null)
-        dispatchMediaKeyFallback(webView, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        webView.evaluateJavascript(VideoRemoteControl.buildPlayPauseScript(forcePlay = null)) { result ->
+            if (result != "true") {
+                dispatchMediaKeyFallback(webView, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+        }
     }
 
     fun setPlaying(webView: WebView, play: Boolean) {
-        webView.evaluateJavascript(VideoRemoteControl.buildPlayPauseScript(forcePlay = play), null)
-        val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
-        dispatchMediaKeyFallback(webView, keyCode)
+        webView.evaluateJavascript(VideoRemoteControl.buildPlayPauseScript(forcePlay = play)) { result ->
+            if (result != "true") {
+                val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+                dispatchMediaKeyFallback(webView, keyCode)
+            }
+        }
     }
 
     fun seekBy(webView: WebView, deltaSeconds: Int) {
@@ -620,6 +751,48 @@ class VideoWebChromeClient(
         currentPlaybackRate = VideoRemoteControl.nextPlaybackRate(currentPlaybackRate)
         webView.evaluateJavascript(VideoRemoteControl.buildSetPlaybackRateScript(currentPlaybackRate), null)
         return currentPlaybackRate
+    }
+
+    /**
+     * Triggers fullscreen playback from a native toolbar action by locating the web player's
+     * fullscreen button (or active `<video>`) and synthesizing a genuine user-gesture tap.
+     */
+    fun requestVideoFullscreen(webView: WebView, onNotFound: () -> Unit = {}) {
+        if (isInFullscreen()) return
+        webView.evaluateJavascript(VideoRemoteControl.buildFindFullscreenTargetScript()) { raw ->
+            val target = VideoRemoteControl.parseFullscreenTargetJson(raw)
+            if (target == null || !target.found || target.vw <= 0.0 || target.vh <= 0.0 ||
+                webView.width <= 0 || webView.height <= 0
+            ) {
+                onNotFound()
+                return@evaluateJavascript
+            }
+
+            val viewX = ((target.x / target.vw) * webView.width).toFloat()
+                .coerceIn(1f, (webView.width - 1).toFloat())
+            val viewY = ((target.y / target.vh) * webView.height).toFloat()
+                .coerceIn(1f, (webView.height - 1).toFloat())
+
+            val downTime = SystemClock.uptimeMillis()
+            val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, viewX, viewY, 0)
+            downEvent.source = InputDevice.SOURCE_TOUCHSCREEN
+            val upEvent = MotionEvent.obtain(downTime, downTime + 25L, MotionEvent.ACTION_UP, viewX, viewY, 0)
+            upEvent.source = InputDevice.SOURCE_TOUCHSCREEN
+            webView.dispatchTouchEvent(downEvent)
+            webView.dispatchTouchEvent(upEvent)
+            downEvent.recycle()
+            upEvent.recycle()
+
+            if (target.kind == "video") {
+                webView.evaluateJavascript(VideoRemoteControl.buildEnterFullscreenScript(), null)
+            } else {
+                pollHandler.postDelayed({
+                    if (!isInFullscreen()) {
+                        webView.evaluateJavascript(VideoRemoteControl.buildEnterFullscreenScript(), null)
+                    }
+                }, 250L)
+            }
+        }
     }
 
     private fun showOsd(requestFocus: Boolean, webView: WebView) {
@@ -673,6 +846,6 @@ class VideoWebChromeClient(
     }
 
     companion object {
-        private const val OSD_POLL_INTERVAL_MS = 500L
+        private const val OSD_POLL_INTERVAL_MS = 1000L
     }
 }

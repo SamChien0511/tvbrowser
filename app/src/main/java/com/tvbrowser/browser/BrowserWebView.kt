@@ -35,7 +35,11 @@ class BrowserWebView @JvmOverloads constructor(
     }
 
     private fun configureLayerAndFocus() {
-        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Use LAYER_TYPE_NONE so WebView uses native GPU Surface compositing without
+        // allocating an extra full-screen offscreen FBO texture on low-RAM TV devices.
+        setLayerType(View.LAYER_TYPE_NONE, null)
+        // Keep the active WebView renderer at foreground priority on low-memory Android TVs.
+        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         isFocusable = true
         isFocusableInTouchMode = true
         isHorizontalScrollBarEnabled = false
@@ -48,7 +52,6 @@ class BrowserWebView @JvmOverloads constructor(
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             useWideViewPort = true
@@ -60,7 +63,7 @@ class BrowserWebView @JvmOverloads constructor(
             allowContentAccess = true
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = WebSettings.LOAD_NO_CACHE
             layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         }
     }

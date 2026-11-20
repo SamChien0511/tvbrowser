@@ -28,6 +28,7 @@ class ToolbarOverlayView @JvmOverloads constructor(
         fun onQrInputClicked()
         fun onCursorModeToggled()
         fun onUaToggled()
+        fun onFullscreenClicked() {}
         fun onVisibilityChanged(visible: Boolean) {}
     }
 
@@ -55,7 +56,8 @@ class ToolbarOverlayView @JvmOverloads constructor(
             binding.urlInfoContainer,
             binding.btnQrInput,
             binding.btnCursorMode,
-            binding.btnUaToggle
+            binding.btnUaToggle,
+            binding.btnFullscreen
         )
     }
 
@@ -113,6 +115,10 @@ class ToolbarOverlayView @JvmOverloads constructor(
             resetAutoHideTimer()
             listener?.onUaToggled()
         }
+        binding.btnFullscreen.setOnClickListener {
+            hide()
+            listener?.onFullscreenClicked()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -138,12 +144,19 @@ class ToolbarOverlayView @JvmOverloads constructor(
         }
 
         if (requestFocus) {
-            post {
-                val target = focusButtons.firstOrNull { it.isEnabled } ?: binding.btnBookmarks
-                target.requestFocus()
-            }
+            focusToolbar()
+            post { focusToolbar() }
         }
         resetAutoHideTimer()
+    }
+
+    fun focusToolbar(): Boolean {
+        val currentFocused = findFocus()
+        if (currentFocused != null && currentFocused.isEnabled && currentFocused.isFocusable) {
+            return true
+        }
+        val target = focusButtons.firstOrNull { it.isEnabled && it.isFocusable } ?: binding.btnBookmarks
+        return target.requestFocus() || target.requestFocusFromTouch()
     }
 
     fun hide() {
@@ -195,9 +208,11 @@ class ToolbarOverlayView @JvmOverloads constructor(
 
     fun updateNavigationState(canGoBack: Boolean, canGoForward: Boolean) {
         binding.btnBack.isEnabled = canGoBack
+        binding.btnBack.isFocusable = canGoBack
         binding.btnBack.alpha = if (canGoBack) 1.0f else 0.45f
 
         binding.btnForward.isEnabled = canGoForward
+        binding.btnForward.isFocusable = canGoForward
         binding.btnForward.alpha = if (canGoForward) 1.0f else 0.45f
     }
 
