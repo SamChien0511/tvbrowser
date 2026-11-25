@@ -88,14 +88,32 @@ class VideoRemoteControlTest {
         assertTrue(showJs.contains("removeChild"))
 
         val findTargetJs = VideoRemoteControl.buildFindFullscreenTargetScript()
-        assertTrue(findTargetJs.contains(".art-control-fullscreen"))
+        assertTrue(findTargetJs.contains(".art-control-fullscreen:not(.art-control-fullscreenWeb)"))
+        assertTrue(findTargetJs.contains("fullscreenweb"))
+        assertTrue(findTargetJs.contains("full-in-icon"))
         assertTrue(findTargetJs.contains(".dplayer-full-icon"))
         assertTrue(findTargetJs.contains(".vjs-fullscreen-control"))
         assertTrue(findTargetJs.contains("innerWidth"))
 
+        val fallbackStreamJs = VideoRemoteControl.buildFindStreamUrlFallbackScript()
+        assertTrue(fallbackStreamJs.contains("currentSrc"))
+        assertTrue(fallbackStreamJs.contains("getEntriesByType"))
+
         val enterFsJs = VideoRemoteControl.buildEnterFullscreenScript()
         assertTrue(enterFsJs.contains("requestFullscreen"))
         assertTrue(enterFsJs.contains("webkitEnterFullscreen"))
+
+        val pauseGetJs = VideoRemoteControl.buildPauseAndGetTimeScript()
+        assertTrue(pauseGetJs.contains("v.pause()"))
+        assertTrue(pauseGetJs.contains("v.currentTime"))
+
+        val syncJs = VideoRemoteControl.buildSyncTimeScript(42.5, resume = true)
+        assertTrue(syncJs.contains("42.5"))
+        assertTrue(syncJs.contains("v.play()"))
+
+        val blurJs = VideoRemoteControl.buildBlurActiveElementScript()
+        assertTrue(blurJs.contains("activeElement"))
+        assertTrue(blurJs.contains("blur"))
     }
 
     @Test

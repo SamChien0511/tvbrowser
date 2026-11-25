@@ -200,6 +200,9 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
             .alpha(0f)
             .setDuration(ANIM_DURATION_MS)
             .withEndAction {
+                if (hasFocus()) {
+                    (parent as? View)?.requestFocus()
+                }
                 visibility = View.GONE
                 alpha = 1f
             }

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
@@ -176,8 +177,48 @@ object AdBlockGuard {
 }
 
 /**
+ * Pure helper for detecting playable HLS (.m3u8) and MP4 (.mp4) stream URLs
+ * while filtering out media segments (.ts/.m4s), images, scripts, and blob URLs.
+ */
+object StreamSniffer {
+    private val IGNORED_EXTENSIONS = setOf(
+        ".ts", ".m4s", ".key", ".jpg", ".jpeg", ".png", ".webp",
+        ".gif", ".js", ".css", ".woff", ".woff2", ".svg", ".json", ".vtt", ".srt"
+    )
+
+    fun isPlayableStreamUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase(Locale.US)
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return false
+        }
+        val pathOnly = lower.substringBefore('?').substringBefore('#')
+        if (IGNORED_EXTENSIONS.any { pathOnly.endsWith(it) }) {
+            return false
+        }
+        if (pathOnly.endsWith(".m3u8") || pathOnly.endsWith(".mp4")) {
+            return true
+        }
+        val query = lower.substringAfter('?', "").substringBefore('#')
+        if (query.isNotEmpty() &&
+            (query.contains(".m3u8") || query.contains("=m3u8") ||
+                query.contains(".mp4") || query.contains("=mp4"))
+        ) {
+            return true
+        }
+        return false
+    }
+}
+
+data class CapturedStream(
+    val url: String,
+    val headers: Map<String, String>
+)
+
+/**
  * WebViewClient enforcing popup/external-scheme blocking, basic ad-redirect guarding,
- * and reporting page navigation state to the TV toolbar.
+ * stream URL capture for native ExoPlayer handoff, and reporting page navigation state.
  */
 class BrowserWebViewClient(
     private val onPageStartedCallback: ((url: String) -> Unit)? = null,
@@ -187,6 +228,14 @@ class BrowserWebViewClient(
 
     @Volatile
     private var currentHost: String? = null
+
+    @Volatile
+    var latestStream: CapturedStream? = null
+        private set
+
+    fun clearCapturedStream() {
+        latestStream = null
+    }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val uri: Uri = request?.url ?: return false
@@ -208,11 +257,36 @@ class BrowserWebViewClient(
         view: WebView?,
         request: WebResourceRequest?
     ): WebResourceResponse? {
-        val host = request?.url?.host
+        val uri = request?.url
+        val host = uri?.host
         if (AdBlockGuard.isAdHost(host)) {
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
+        val url = uri?.toString()
+        if (StreamSniffer.isPlayableStreamUrl(url) && url != null) {
+            val capturedHeaders = buildStreamHeaders(url, request.requestHeaders)
+            latestStream = CapturedStream(url = url, headers = capturedHeaders)
+        }
         return super.shouldInterceptRequest(view, request)
+    }
+
+    private fun buildStreamHeaders(
+        url: String,
+        requestHeaders: Map<String, String>?
+    ): Map<String, String> {
+        val headers = LinkedHashMap<String, String>(4)
+        requestHeaders?.forEach { (key, value) ->
+            when {
+                key.equals("User-Agent", ignoreCase = true) -> headers["User-Agent"] = value
+                key.equals("Referer", ignoreCase = true) -> headers["Referer"] = value
+                key.equals("Origin", ignoreCase = true) -> headers["Origin"] = value
+            }
+        }
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        if (!cookie.isNullOrBlank()) {
+            headers["Cookie"] = cookie
+        }
+        return headers
     }
 
     override fun onReceivedSslError(
@@ -239,6 +313,9 @@ class BrowserWebViewClient(
         super.onPageStarted(view, url, favicon)
         view?.evaluateJavascript(DISABLE_WEBRTC_P2P_JS, null)
         if (!url.isNullOrBlank()) {
+            if (url == view?.url) {
+                latestStream = null
+            }
             currentHost = AdBlockGuard.extractHost(url)
             onPageStartedCallback?.invoke(url)
         }

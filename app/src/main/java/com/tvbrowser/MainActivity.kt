@@ -1,18 +1,32 @@
 package com.tvbrowser
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.tvbrowser.browser.BrowserWebView
 import com.tvbrowser.browser.BrowserWebViewClient
+import com.tvbrowser.browser.CapturedStream
+import com.tvbrowser.browser.StreamSniffer
+import com.tvbrowser.browser.VideoRemoteControl
 import com.tvbrowser.browser.VideoWebChromeClient
 import com.tvbrowser.cursor.CursorOverlayView
 import com.tvbrowser.cursor.DpadCursorController
 import com.tvbrowser.databinding.ActivityMainBinding
+import com.tvbrowser.player.NativeVideoPlayerView
 import com.tvbrowser.remote.LocalHttpServer
 import com.tvbrowser.remote.QrInputDialog
 import com.tvbrowser.ui.BookmarksDialog
@@ -39,6 +53,10 @@ class MainActivity : AppCompatActivity() {
     private var bookmarksDialog: BookmarksDialog? = null
     private var qrInputDialog: QrInputDialog? = null
     private var urlInputDialog: UrlInputDialog? = null
+    private var nativePlayerView: NativeVideoPlayerView? = null
+    private var isEnteringFullscreen: Boolean = false
+    private var pendingRendererRecovery: Boolean = false
+    private var isWebViewDetached: Boolean = false
     private var lastUrl: String = "https://ub1818.com"
     private var lastRendererCrashMs: Long = 0L
 
@@ -102,7 +120,13 @@ class MainActivity : AppCompatActivity() {
                     toolbar.hide()
                     cursorController.release()
                     cursorOverlay.setCursorVisible(false)
+                    webView.suppressIme = true
+                    webView.clearFocus()
+                    hideSoftKeyboard()
+                    webView.visibility = View.INVISIBLE
                 } else {
+                    webView.suppressIme = false
+                    webView.visibility = View.VISIBLE
                     cursorOverlay.setCursorVisible(
                         cursorController.mode == DpadCursorController.NavigationMode.CURSOR
                     )
@@ -113,7 +137,16 @@ class MainActivity : AppCompatActivity() {
                 toolbar.updatePageInfo(title, webView.url.orEmpty())
             },
             webViewProvider = { webView },
-            titleProvider = { webView.title }
+            titleProvider = { webView.title },
+            onBeforeShowCustomView = {
+                val stream = webViewClient.latestStream
+                if (stream != null) {
+                    launchNativePlayer(stream, fallbackToWebFullscreen = false)
+                    true
+                } else {
+                    false
+                }
+            }
         )
 
         webViewClient = BrowserWebViewClient(
@@ -184,19 +217,46 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onFullscreenClicked() {
-                videoChromeClient.requestVideoFullscreen(webView) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        R.string.msg_no_fullscreen_video,
-                        Toast.LENGTH_SHORT
-                    ).show()
+                isEnteringFullscreen = true
+                webView.clearFocus()
+                hideSoftKeyboard()
+                val stream = webViewClient.latestStream
+                if (stream != null) {
+                    launchNativePlayer(stream, fallbackToWebFullscreen = true)
+                } else {
+                    videoChromeClient.findStreamUrlFallback(webView) { fallbackUrl ->
+                        if (isFinishing || isDestroyed) return@findStreamUrlFallback
+                        if (fallbackUrl != null && StreamSniffer.isPlayableStreamUrl(fallbackUrl)) {
+                            val headers = LinkedHashMap<String, String>(3)
+                            headers["User-Agent"] = webView.settings.userAgentString
+                            webView.url?.takeIf { it.isNotBlank() }?.let { headers["Referer"] = it }
+                            runCatching { CookieManager.getInstance().getCookie(fallbackUrl) }
+                                .getOrNull()?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+                            launchNativePlayer(
+                                CapturedStream(fallbackUrl, headers),
+                                fallbackToWebFullscreen = true
+                            )
+                        } else {
+                            isEnteringFullscreen = false
+                            videoChromeClient.requestVideoFullscreen(webView) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    R.string.msg_no_fullscreen_video,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                 }
             }
 
             override fun onVisibilityChanged(visible: Boolean) {
                 if (visible) {
                     cursorController.release()
-                } else if (!videoChromeClient.isInFullscreen()) {
+                } else if (!isEnteringFullscreen &&
+                    !videoChromeClient.isInFullscreen() &&
+                    nativePlayerView?.isPlayingActive() != true
+                ) {
                     webView.requestFocus()
                 }
             }
@@ -296,6 +356,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (nativePlayerView?.isPlayingActive() == true) {
+            if (nativePlayerView?.handleKeyEvent(event) == true) {
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         if (videoChromeClient.isInFullscreen()) {
             if (videoChromeClient.handleKeyEvent(event, webView)) {
                 return true
@@ -371,7 +438,129 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun launchNativePlayer(stream: CapturedStream, fallbackToWebFullscreen: Boolean) {
+        if (nativePlayerView?.isPlayingActive() == true) {
+            isEnteringFullscreen = false
+            return
+        }
+        isEnteringFullscreen = true
+        webView.suppressIme = true
+        webView.clearFocus()
+        hideSoftKeyboard()
+        videoChromeClient.pauseAndReadWebVideoTime(webView) { startSec ->
+            isEnteringFullscreen = false
+            if (isFinishing || isDestroyed) return@pauseAndReadWebVideoTime
+            toolbar.hide()
+            cursorController.release()
+            cursorOverlay.setCursorVisible(false)
+
+            val player = nativePlayerView ?: NativeVideoPlayerView(this).also { nativePlayerView = it }
+            binding.fullscreenVideoContainer.removeAllViews()
+            binding.fullscreenVideoContainer.addView(
+                player,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            binding.fullscreenVideoContainer.visibility = View.VISIBLE
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+            webView.visibility = View.GONE
+            player.requestFocus()
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            setNativeImmersiveMode(enabled = true)
+
+            webView.onPause()
+            webView.pauseTimers()
+
+            player.play(
+                url = stream.url,
+                headers = stream.headers,
+                title = webView.title,
+                startPositionSec = startSec,
+                onExit = { lastPosSec ->
+                    exitNativePlayer(lastPosSec, resumeWebVideo = false)
+                },
+                onError = { err ->
+                    Log.w("TVBrowser", "Native player fallback", err)
+                    exitNativePlayer(startSec, resumeWebVideo = true)
+                    if (fallbackToWebFullscreen) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "原生播放器無法載入，改用網頁全螢幕",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        videoChromeClient.requestVideoFullscreen(webView) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.msg_no_fullscreen_video,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private fun exitNativePlayer(lastPosSec: Double, resumeWebVideo: Boolean) {
+        isEnteringFullscreen = false
+        nativePlayerView?.releasePlayer()
+        binding.fullscreenVideoContainer.removeAllViews()
+        binding.fullscreenVideoContainer.visibility = View.GONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setNativeImmersiveMode(enabled = false)
+
+        if (pendingRendererRecovery || isWebViewDetached) {
+            pendingRendererRecovery = false
+            recreateWebView()
+            webView.loadUrl(lastUrl)
+        } else {
+            webView.suppressIme = false
+            webView.visibility = View.VISIBLE
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            webView.onResume()
+            webView.resumeTimers()
+            videoChromeClient.syncWebVideoTime(webView, lastPosSec, resume = resumeWebVideo)
+        }
+
+        cursorOverlay.setCursorVisible(
+            cursorController.mode == DpadCursorController.NavigationMode.CURSOR
+        )
+        webView.requestFocus()
+    }
+
+    private fun hideSoftKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        webView.evaluateJavascript(VideoRemoteControl.buildBlurActiveElementScript(), null)
+    }
+
+    private fun setNativeImmersiveMode(enabled: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, binding.fullscreenVideoContainer)
+        if (enabled) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     private fun recoverFromRendererCrash() {
+        if (nativePlayerView?.isPlayingActive() == true) {
+            // LMK reclaimed background WebView renderer while ExoPlayer is playing:
+            // free the dead WebView without interrupting fullscreen playback, and recover on exit.
+            cursorController.release()
+            binding.webviewContainer.removeAllViews()
+            if (!isWebViewDetached) {
+                runCatching { webView.destroy() }
+                isWebViewDetached = true
+            }
+            pendingRendererRecovery = true
+            return
+        }
+
         val now = android.os.SystemClock.uptimeMillis()
         val rapidCrash = (now - lastRendererCrashMs) < 10_000L
         lastRendererCrashMs = now
@@ -379,13 +568,28 @@ class MainActivity : AppCompatActivity() {
         videoChromeClient.exitFullscreen()
         cursorController.release()
         binding.webviewContainer.removeAllViews()
-        runCatching { webView.destroy() }
+        if (!isWebViewDetached) {
+            runCatching { webView.destroy() }
+            isWebViewDetached = true
+        }
 
+        recreateWebView()
+        if (rapidCrash) {
+            Toast.makeText(this, "Low memory: please reopen page from Bookmarks", Toast.LENGTH_LONG).show()
+            toolbar.show(requestFocus = true, autoHide = false)
+        } else {
+            Toast.makeText(this, "WebView recovered from low memory", Toast.LENGTH_SHORT).show()
+            webView.loadUrl(lastUrl)
+        }
+    }
+
+    private fun recreateWebView() {
         val matchParent = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         webView = BrowserWebView(this)
+        isWebViewDetached = false
         binding.webviewContainer.addView(webView, matchParent)
 
         val currentMode = cursorController.mode
@@ -404,32 +608,36 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = videoChromeClient
         webView.webViewClient = webViewClient
-        if (rapidCrash) {
-            Toast.makeText(this, "Low memory: please reopen page from Bookmarks", Toast.LENGTH_LONG).show()
-            toolbar.show(requestFocus = true, autoHide = false)
-        } else {
-            Toast.makeText(this, "WebView recovered from low memory", Toast.LENGTH_SHORT).show()
-            webView.loadUrl(lastUrl)
-        }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::webView.isInitialized) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            ::webView.isInitialized &&
+            !isWebViewDetached
+        ) {
             webView.clearCache(false)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
-        webView.resumeTimers()
+        if (nativePlayerView?.isPlayingActive() != true && !isWebViewDetached) {
+            webView.onResume()
+            webView.resumeTimers()
+        }
     }
 
     override fun onPause() {
         cursorController.release()
-        webView.onPause()
-        webView.pauseTimers()
+        if (nativePlayerView?.isPlayingActive() == true) {
+            val pos = nativePlayerView?.releasePlayer() ?: 0.0
+            exitNativePlayer(pos, resumeWebVideo = false)
+        }
+        if (!isWebViewDetached) {
+            webView.onPause()
+            webView.pauseTimers()
+        }
         super.onPause()
     }
 
@@ -442,8 +650,13 @@ class MainActivity : AppCompatActivity() {
         urlInputDialog = null
         localHttpServer.stop()
         cursorController.release()
+        nativePlayerView?.releasePlayer()
+        nativePlayerView = null
         videoChromeClient.exitFullscreen()
-        webView.destroySafely()
+        if (!isWebViewDetached) {
+            webView.destroySafely()
+            isWebViewDetached = true
+        }
         super.onDestroy()
     }
 }

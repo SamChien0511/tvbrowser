@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
+import com.tvbrowser.R
 import com.tvbrowser.databinding.ViewToolbarBinding
 
 /**
@@ -222,11 +223,19 @@ class ToolbarOverlayView @JvmOverloads constructor(
     }
 
     fun setCursorMode(cursorEnabled: Boolean) {
-        binding.btnCursorMode.text = if (cursorEnabled) "Cursor: ON" else "Cursor: Focus"
+        binding.btnCursorMode.setImageResource(
+            if (cursorEnabled) R.drawable.ic_cursor else R.drawable.ic_focus_mode
+        )
+        binding.btnCursorMode.isSelected = cursorEnabled
+        binding.btnCursorMode.contentDescription = if (cursorEnabled) "Cursor: ON" else "Cursor: Focus"
     }
 
     fun setDesktopUserAgent(isDesktop: Boolean) {
-        binding.btnUaToggle.text = if (isDesktop) "UA: Desktop" else "UA: TV"
+        binding.btnUaToggle.setImageResource(
+            if (isDesktop) R.drawable.ic_desktop else R.drawable.ic_tv
+        )
+        binding.btnUaToggle.isSelected = isDesktop
+        binding.btnUaToggle.contentDescription = if (isDesktop) "UA: Desktop" else "UA: TV"
     }
 
     override fun onDetachedFromWindow() {

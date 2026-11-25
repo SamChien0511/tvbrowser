@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -26,6 +28,17 @@ class BrowserWebView @JvmOverloads constructor(
 
     var userAgentMode: UserAgentMode = UserAgentMode.DESKTOP
         private set
+
+    /** When true (e.g. during fullscreen video playback), suppresses IME/InputConnection creation. */
+    var suppressIme: Boolean = false
+
+    override fun onCheckIsTextEditor(): Boolean {
+        return if (suppressIme) false else super.onCheckIsTextEditor()
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        return if (suppressIme) null else super.onCreateInputConnection(outAttrs)
+    }
 
     init {
         configureLayerAndFocus()
@@ -63,7 +76,7 @@ class BrowserWebView @JvmOverloads constructor(
             allowContentAccess = true
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            cacheMode = WebSettings.LOAD_DEFAULT
             layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         }
     }

@@ -12,84 +12,64 @@
     android:paddingEnd="16dp"
     android:paddingBottom="10dp">
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_back"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_arrow_back"
+        android:contentDescription="@string/toolbar_back"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="64dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_back"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_arrow_back" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_forward"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_arrow_forward"
+        android:contentDescription="@string/toolbar_forward"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="64dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_forward"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_arrow_forward" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_refresh"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_refresh"
+        android:contentDescription="@string/toolbar_refresh"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="64dp"
         android:nextFocusRight="@id/btn_bookmarks"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_refresh"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_refresh" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_bookmarks"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_bookmarks"
+        android:contentDescription="@string/toolbar_bookmarks"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="76dp"
         android:nextFocusLeft="@id/btn_refresh"
         android:nextFocusRight="@id/url_info_container"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_bookmarks"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_bookmarks" />
 
     <LinearLayout
         android:id="@+id/url_info_container"
@@ -130,86 +110,66 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_qr_input"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_qr_code"
+        android:contentDescription="@string/toolbar_qr"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="84dp"
         android:nextFocusLeft="@id/url_info_container"
         android:nextFocusRight="@id/btn_cursor_mode"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_qr"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_qr_code" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_cursor_mode"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_cursor"
+        android:contentDescription="@string/toolbar_cursor"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="84dp"
         android:nextFocusLeft="@id/btn_qr_input"
         android:nextFocusRight="@id/btn_ua_toggle"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="Cursor: ON"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_cursor" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_ua_toggle"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginEnd="6dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_desktop"
+        android:contentDescription="UA: Desktop"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="76dp"
         android:nextFocusLeft="@id/btn_cursor_mode"
         android:nextFocusRight="@id/btn_fullscreen"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="UA: Desktop"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_desktop" />
 
-    <Button
+    <ImageButton
         android:id="@+id/btn_fullscreen"
-        android:layout_width="wrap_content"
+        android:layout_width="42dp"
         android:layout_height="42dp"
         android:background="@drawable/bg_toolbar_button"
         android:clickable="true"
-        android:drawablePadding="6dp"
-        android:drawableStart="@drawable/ic_fullscreen"
+        android:contentDescription="@string/toolbar_fullscreen"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        android:minWidth="76dp"
         android:nextFocusLeft="@id/btn_ua_toggle"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="@string/toolbar_fullscreen"
-        android:textAllCaps="false"
-        android:textColor="@color/tv_text_primary"
-        android:textSize="13sp" />
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_fullscreen" />
 
 </LinearLayout>

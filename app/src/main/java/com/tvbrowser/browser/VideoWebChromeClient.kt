@@ -1,6 +1,7 @@
 package com.tvbrowser.browser
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -235,10 +237,24 @@ object VideoRemoteControl {
             (function() {
                 var vw = window.innerWidth || document.documentElement.clientWidth || 0;
                 var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-                var btnSelector = '.art-control-fullscreen, .art-icon-fullscreenOn, .dplayer-full-icon, .vjs-fullscreen-control, [aria-label*="fullscreen" i], [title*="全屏" i], [title*="全螢幕" i], [class*="fullscreen" i]';
+                var btnSelector = '.art-control-fullscreen:not(.art-control-fullscreenWeb), .art-icon-fullscreenOn, .dplayer-full-icon, .vjs-fullscreen-control, [aria-label*="fullscreen" i], [title*="全屏" i], [title*="全螢幕" i], [class*="fullscreen" i]';
+
+                function isWebFullscreenBtn(el) {
+                    var cls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
+                    var title = (el.getAttribute('title') || '').toLowerCase();
+                    var label = (el.getAttribute('aria-label') || '').toLowerCase();
+                    return cls.indexOf('fullscreenweb') !== -1 ||
+                        cls.indexOf('web-full') !== -1 ||
+                        cls.indexOf('webfull') !== -1 ||
+                        cls.indexOf('full-in-icon') !== -1 ||
+                        title.indexOf('網頁全屏') !== -1 ||
+                        title.indexOf('网页全屏') !== -1 ||
+                        label.indexOf('web fullscreen') !== -1;
+                }
 
                 function isVisible(el, rect) {
                     if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+                    if (isWebFullscreenBtn(el)) return false;
                     var st = window.getComputedStyle(el);
                     if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0) return false;
                     return true;
@@ -302,6 +318,83 @@ object VideoRemoteControl {
             })();
         """.trimIndent()
     }
+
+    fun buildPauseAndGetTimeScript(): String {
+        return """
+            (function() {
+                $FIND_VIDEO_JS
+                var v = findVideo(document);
+                if (!v) return 0;
+                var t = (typeof v.currentTime === 'number' && !isNaN(v.currentTime)) ? v.currentTime : 0;
+                try { v.pause(); } catch (e) {}
+                return t;
+            })();
+        """.trimIndent()
+    }
+
+    fun buildSyncTimeScript(positionSeconds: Double, resume: Boolean): String {
+        val safeSec = positionSeconds.coerceAtLeast(0.0)
+        val resumeExpr = if (resume) "try { v.play(); } catch (e) {}" else ""
+        return """
+            (function() {
+                $FIND_VIDEO_JS
+                var v = findVideo(document);
+                if (!v) return;
+                if (typeof v.currentTime === 'number') {
+                    var maxT = (typeof v.duration === 'number' && !isNaN(v.duration) && v.duration > 0) ? v.duration : 1e9;
+                    v.currentTime = Math.max(0, Math.min(maxT, $safeSec));
+                }
+                $resumeExpr
+            })();
+        """.trimIndent()
+    }
+
+    fun buildFindStreamUrlFallbackScript(): String {
+        return """
+            (function() {
+                function isStreamUrl(u) {
+                    if (!u || typeof u !== 'string') return false;
+                    var l = u.toLowerCase();
+                    if (l.indexOf('http://') !== 0 && l.indexOf('https://') !== 0) return false;
+                    var p = l.split('?')[0].split('#')[0];
+                    if (p.endsWith('.ts') || p.endsWith('.m4s') || p.endsWith('.js') || p.endsWith('.css')) return false;
+                    return p.endsWith('.m3u8') || p.endsWith('.mp4') || l.indexOf('.m3u8') !== -1 || l.indexOf('.mp4') !== -1;
+                }
+                function searchWin(win) {
+                    if (!win || !win.document) return null;
+                    var doc = win.document;
+                    var videos = doc.querySelectorAll('video');
+                    for (var i = 0; i < videos.length; i++) {
+                        if (isStreamUrl(videos[i].currentSrc)) return videos[i].currentSrc;
+                        if (isStreamUrl(videos[i].src)) return videos[i].src;
+                    }
+                    try {
+                        if (win.performance && typeof win.performance.getEntriesByType === 'function') {
+                            var entries = win.performance.getEntriesByType('resource');
+                            for (var k = entries.length - 1; k >= 0; k--) {
+                                if (isStreamUrl(entries[k].name)) return entries[k].name;
+                            }
+                        }
+                    } catch (e) {}
+                    var frames = doc.querySelectorAll('iframe');
+                    for (var j = 0; j < frames.length; j++) {
+                        try {
+                            var innerWin = frames[j].contentWindow;
+                            if (innerWin) {
+                                var found = searchWin(innerWin);
+                                if (found) return found;
+                            }
+                        } catch (e) {}
+                    }
+                    return null;
+                }
+                return searchWin(window);
+            })();
+        """.trimIndent()
+    }
+
+    fun buildBlurActiveElementScript(): String =
+        "(function(){try{if(document.activeElement&&typeof document.activeElement.blur==='function'){document.activeElement.blur();}}catch(e){}})();"
 
     fun parseFullscreenTargetJson(raw: String?): FullscreenTarget? {
         if (raw.isNullOrBlank() || raw == "null") return null
@@ -434,7 +527,8 @@ class VideoWebChromeClient(
     private val onProgressChangedCallback: ((progress: Int) -> Unit)? = null,
     private val onTitleChangedCallback: ((title: String) -> Unit)? = null,
     private val webViewProvider: (() -> WebView?)? = null,
-    private val titleProvider: (() -> String?)? = null
+    private val titleProvider: (() -> String?)? = null,
+    private val onBeforeShowCustomView: (() -> Boolean)? = null
 ) : WebChromeClient() {
 
     private var customView: View? = null
@@ -472,6 +566,10 @@ class VideoWebChromeClient(
             return
         }
         if (customView != null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        if (onBeforeShowCustomView?.invoke() == true) {
             callback?.onCustomViewHidden()
             return
         }
@@ -542,6 +640,7 @@ class VideoWebChromeClient(
         onFullscreenChanged?.invoke(true)
 
         webViewProvider?.invoke()?.let { webView ->
+            hideSoftKeyboard(webView)
             webView.evaluateJavascript(VideoRemoteControl.buildHideWebControlsScript(), null)
             showOsd(requestFocus = false, webView = webView)
         }
@@ -747,6 +846,28 @@ class VideoWebChromeClient(
         webView.evaluateJavascript(VideoRemoteControl.buildSeekToScript(positionSeconds), null)
     }
 
+    fun pauseAndReadWebVideoTime(webView: WebView, callback: (Double) -> Unit) {
+        webView.evaluateJavascript(VideoRemoteControl.buildPauseAndGetTimeScript()) { raw ->
+            val sec = raw?.trim()?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            callback(sec)
+        }
+    }
+
+    fun syncWebVideoTime(webView: WebView, positionSeconds: Double, resume: Boolean = false) {
+        webView.evaluateJavascript(VideoRemoteControl.buildSyncTimeScript(positionSeconds, resume), null)
+    }
+
+    fun findStreamUrlFallback(webView: WebView, callback: (String?) -> Unit) {
+        webView.evaluateJavascript(VideoRemoteControl.buildFindStreamUrlFallbackScript()) { raw ->
+            if (raw.isNullOrBlank() || raw == "null") {
+                callback(null)
+            } else {
+                val unquoted = raw.trim().removeSurrounding("\"")
+                callback(unquoted.takeIf { it.isNotBlank() && it != "null" })
+            }
+        }
+    }
+
     fun cycleSpeed(webView: WebView): Double {
         currentPlaybackRate = VideoRemoteControl.nextPlaybackRate(currentPlaybackRate)
         webView.evaluateJavascript(VideoRemoteControl.buildSetPlaybackRateScript(currentPlaybackRate), null)
@@ -759,6 +880,8 @@ class VideoWebChromeClient(
      */
     fun requestVideoFullscreen(webView: WebView, onNotFound: () -> Unit = {}) {
         if (isInFullscreen()) return
+        hideSoftKeyboard(webView)
+        webView.evaluateJavascript(VideoRemoteControl.buildBlurActiveElementScript(), null)
         webView.evaluateJavascript(VideoRemoteControl.buildFindFullscreenTargetScript()) { raw ->
             val target = VideoRemoteControl.parseFullscreenTargetJson(raw)
             if (target == null || !target.found || target.vw <= 0.0 || target.vh <= 0.0 ||
@@ -832,6 +955,11 @@ class VideoWebChromeClient(
         val target: View = customView ?: webView
         target.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         target.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+    }
+
+    private fun hideSoftKeyboard(view: View) {
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
     private fun setImmersiveMode(enabled: Boolean) {
