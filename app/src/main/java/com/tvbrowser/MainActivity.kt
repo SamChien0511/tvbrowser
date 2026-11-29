@@ -13,10 +13,15 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.tvbrowser.auth.CredentialStore
+import com.tvbrowser.auth.PasswordAutofillScript
+import com.tvbrowser.auth.PasswordBridge
+import com.tvbrowser.browser.AdBlockGuard
 import com.tvbrowser.browser.BrowserWebView
 import com.tvbrowser.browser.BrowserWebViewClient
 import com.tvbrowser.browser.CapturedStream
@@ -48,17 +53,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webViewClient: BrowserWebViewClient
     private lateinit var cursorController: DpadCursorController
     private lateinit var bookmarksManager: BookmarksManager
+    private lateinit var credentialStore: CredentialStore
+    private lateinit var passwordBridge: PasswordBridge
     private lateinit var localHttpServer: LocalHttpServer
 
     private var bookmarksDialog: BookmarksDialog? = null
     private var qrInputDialog: QrInputDialog? = null
     private var urlInputDialog: UrlInputDialog? = null
+    private var savePasswordDialog: AlertDialog? = null
     private var nativePlayerView: NativeVideoPlayerView? = null
     private var isEnteringFullscreen: Boolean = false
     private var pendingRendererRecovery: Boolean = false
     private var isWebViewDetached: Boolean = false
     private var lastUrl: String = "https://ub1818.com"
     private var lastRendererCrashMs: Long = 0L
+    private var lastAutofillToastMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,6 +108,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun initControllers() {
         bookmarksManager = BookmarksManager(this)
+        credentialStore = CredentialStore(this)
+        passwordBridge = PasswordBridge(
+            onCredentialsSubmitted = { _, username, password ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && !isWebViewDetached) {
+                        val authoritativeHost = AdBlockGuard.extractHost(webView.url.orEmpty())
+                        if (!authoritativeHost.isNullOrBlank() &&
+                            credentialStore.hasDifferentCredential(authoritativeHost, username, password)
+                        ) {
+                            showSavePasswordDialog(authoritativeHost, username, password)
+                        }
+                    }
+                }
+            },
+            onAutofillApplied = {
+                runOnUiThread {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (!isFinishing && !isDestroyed && (now - lastAutofillToastMs) > 2_000L) {
+                        lastAutofillToastMs = now
+                        Toast.makeText(this, "已自動帶入密碼", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
 
         cursorController = DpadCursorController(
             targetView = webView,
@@ -162,6 +195,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 toolbar.updatePageInfo(webView.title.orEmpty(), url)
                 toolbar.updateNavigationState(canGoBack, canGoForward)
+                if (!isWebViewDetached) {
+                    webView.evaluateJavascript(PasswordAutofillScript.buildCaptureScript(), null)
+                    val host = AdBlockGuard.extractHost(url)
+                    if (!host.isNullOrBlank()) {
+                        val saved = credentialStore.getCredential(host)
+                        if (saved != null) {
+                            webView.evaluateJavascript(
+                                PasswordAutofillScript.buildAutofillScript(saved.username, saved.password),
+                                null
+                            )
+                        }
+                    }
+                }
             },
             onRenderProcessGoneCallback = {
                 runOnUiThread {
@@ -174,6 +220,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = videoChromeClient
         webView.webViewClient = webViewClient
+        webView.addJavascriptInterface(passwordBridge, PasswordAutofillScript.BRIDGE_NAME)
 
         toolbar.setCursorMode(cursorController.mode == DpadCursorController.NavigationMode.CURSOR)
         toolbar.setDesktopUserAgent(webView.userAgentMode == BrowserWebView.UserAgentMode.DESKTOP)
@@ -347,6 +394,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
         presentQrDialog()
+    }
+
+    private fun showSavePasswordDialog(host: String, username: String, password: String) {
+        savePasswordDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("記住密碼")
+            .setMessage("記住此網站的登入密碼？\n($host)")
+            .setPositiveButton("記住") { _, _ ->
+                credentialStore.saveCredential(host, username, password)
+            }
+            .setNegativeButton("這次不要", null)
+            .create()
+        savePasswordDialog = dialog
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
     }
 
     private fun presentQrDialog() {
@@ -608,6 +670,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = videoChromeClient
         webView.webViewClient = webViewClient
+        webView.addJavascriptInterface(passwordBridge, PasswordAutofillScript.BRIDGE_NAME)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -648,6 +711,8 @@ class MainActivity : AppCompatActivity() {
         qrInputDialog = null
         urlInputDialog?.dismiss()
         urlInputDialog = null
+        savePasswordDialog?.dismiss()
+        savePasswordDialog = null
         localHttpServer.stop()
         cursorController.release()
         nativePlayerView?.releasePlayer()
