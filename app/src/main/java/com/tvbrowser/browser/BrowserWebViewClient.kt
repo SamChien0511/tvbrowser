@@ -294,10 +294,8 @@ class BrowserWebViewClient(
         handler: SslErrorHandler?,
         error: SslError?
     ) {
-        // Older Android TV devices (e.g. Android 11) often lack newer root/intermediate CAs
-        // used by video CDNs, causing ERR_CERT_AUTHORITY_INVALID (-202) and endless buffering.
-        Log.w(TAG, "Proceeding past SSL error ${error?.primaryError} for ${error?.url}")
-        handler?.proceed()
+        Log.w(TAG, "Blocking untrusted SSL connection (${error?.primaryError}) for ${error?.url}")
+        handler?.cancel()
     }
 
     override fun onReceivedError(

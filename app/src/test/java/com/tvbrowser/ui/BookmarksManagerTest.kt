@@ -21,9 +21,9 @@ class BookmarksManagerTest {
         val bookmarks = manager.getBookmarks()
 
         assertEquals(2, bookmarks.size)
-        assertEquals("https://ub1818.com", bookmarks[0].url)
+        assertEquals("https://www.google.com", bookmarks[0].url)
         assertTrue(bookmarks[0].isPinned)
-        assertEquals("https://www.kubb.tv", bookmarks[1].url)
+        assertEquals("https://www.wikipedia.org", bookmarks[1].url)
         assertTrue(bookmarks[1].isPinned)
     }
 
@@ -51,9 +51,9 @@ class BookmarksManagerTest {
     fun pinnedDefaultsCannotBeRemovedOrDuplicated() {
         val manager = BookmarksManager(InMemoryBookmarkStorage())
 
-        assertFalse(manager.removeBookmark("https://ub1818.com"))
-        assertFalse(manager.removeBookmark("https://www.kubb.tv/"))
-        assertFalse(manager.addBookmark("Duplicate", "https://ub1818.com/"))
+        assertFalse(manager.removeBookmark("https://www.google.com"))
+        assertFalse(manager.removeBookmark("https://www.wikipedia.org/"))
+        assertFalse(manager.addBookmark("Duplicate", "https://www.google.com/"))
         assertEquals(2, manager.getBookmarks().size)
     }
 }

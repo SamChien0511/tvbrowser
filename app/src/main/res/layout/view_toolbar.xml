@@ -105,7 +105,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="https://ub1818.com"
+            android:text="https://www.google.com"
             android:textColor="@color/tv_text_secondary"
             android:textSize="11sp" />
     </LinearLayout>

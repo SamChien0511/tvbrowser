@@ -1,31 +1,73 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- TV Screen Frame -->
+    <!-- Subtle inner screen fill -->
     <path
-        android:fillColor="#1E293B"
-        android:pathData="M26,32 L82,32 A4,4 0 0,1 86,36 L86,70 A4,4 0 0,1 82,74 L26,74 A4,4 0 0,1 22,70 L22,36 A4,4 0 0,1 26,32 Z"
-        android:strokeColor="#60A5FA"
-        android:strokeWidth="3.2" />
+        android:fillColor="#111C33"
+        android:pathData="M27,31 L81,31 A5,5 0 0,1 86,36 L86,67 A5,5 0 0,1 81,72 L27,72 A5,5 0 0,1 22,67 L22,36 A5,5 0 0,1 27,31 Z" />
+
+    <!-- Subtle globe arcs inside screen -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,36 A15.5,15.5 0 1,0 54,67 A15.5,15.5 0 1,0 54,36 Z"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,51.5 L69,51.5"
+        android:strokeAlpha="0.22"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="1.4" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,36 C47,42 47,61 54,67 C61,61 61,42 54,36 Z"
+        android:strokeAlpha="0.22"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="1.4" />
+
+    <!-- Sleek TV screen bezel (Cyan -> Emerald gradient) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27,31 L81,31 A5,5 0 0,1 86,36 L86,67 A5,5 0 0,1 81,72 L27,72 A5,5 0 0,1 22,67 L22,36 A5,5 0 0,1 27,31 Z"
+        android:strokeWidth="3.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="86"
+                android:endY="72"
+                android:startX="22"
+                android:startY="31"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0.0" />
+                <item android:color="#10B981" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
     <!-- TV Stand -->
     <path
-        android:fillColor="#60A5FA"
-        android:pathData="M42,78 L66,78 L69,82 L39,82 Z" />
+        android:pathData="M43,76 L65,76 L68.5,80.5 L39.5,80.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="68.5"
+                android:endY="80.5"
+                android:startX="39.5"
+                android:startY="76"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0.0" />
+                <item android:color="#10B981" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Play Triangle -->
+    <!-- Crisp Play Triangle -->
     <path
         android:fillColor="#F8FAFC"
-        android:pathData="M47,43 L68,53 L47,63 Z" />
+        android:pathData="M47,41.5 L66.5,51.5 L47,61.5 Z" />
 
-    <!-- Browser Pointer Accent -->
-    <path
-        android:fillColor="#3B82F6"
-        android:pathData="M67,56 L79,61 L73,64 L76,71 L72,73 L69,66 L64,70 Z"
-        android:strokeColor="#F8FAFC"
-        android:strokeWidth="1.2" />
 </vector>

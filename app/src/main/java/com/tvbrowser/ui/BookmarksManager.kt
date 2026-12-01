@@ -40,7 +40,7 @@ class SharedPreferencesBookmarkStorage(context: Context) : BookmarkStorage {
 }
 
 /**
- * Manages pinned default bookmarks (us1818.com, www.kubb.tv) and user-added bookmarks.
+ * Manages pinned default bookmarks (Google, Wikipedia) and user-added bookmarks.
  */
 class BookmarksManager(private val storage: BookmarkStorage) {
 
@@ -122,8 +122,8 @@ class BookmarksManager(private val storage: BookmarkStorage) {
 
     companion object {
         val DEFAULT_BOOKMARKS: List<Bookmark> = listOf(
-            Bookmark(title = "UB1818", url = "https://ub1818.com", isPinned = true),
-            Bookmark(title = "KUBB", url = "https://www.kubb.tv", isPinned = true)
+            Bookmark(title = "Google", url = "https://www.google.com", isPinned = true),
+            Bookmark(title = "Wikipedia", url = "https://www.wikipedia.org", isPinned = true)
         )
 
         fun normalizeUrl(raw: String): String {

@@ -4,16 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -31,13 +33,9 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.tvbrowser.ui.FullscreenPlayerOverlayView
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 /**
  * Hardware SurfaceView + Media3 ExoPlayer fullscreen player for Android TV.
@@ -51,8 +49,16 @@ class NativeVideoPlayerView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private val surfaceView = SurfaceView(context)
-    private val bufferingIndicator = ProgressBar(context).apply {
-        isIndeterminate = true
+    private val bufferingIndicator = TextView(context).apply {
+        val density = resources.displayMetrics.density
+        text = "緩衝載入中..."
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), (10 * density).toInt())
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor("#CC0F172A"))
+            cornerRadius = 12f * density
+        }
         visibility = View.GONE
     }
     private val osdOverlay = FullscreenPlayerOverlayView(context)
@@ -177,6 +183,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             setParameters(
                 buildUponParameters()
                     .setMaxVideoSize(MAX_VIDEO_WIDTH, MAX_VIDEO_HEIGHT)
+                    .setMaxVideoBitrate(MAX_VIDEO_BITRATE)
             )
         }
 
@@ -451,39 +458,28 @@ class NativeVideoPlayerView @JvmOverloads constructor(
     companion object {
         private const val TAG = "NativeVideoPlayer"
         private const val OSD_POLL_INTERVAL_MS = 500L
-        private const val BUFFERING_INDICATOR_DELAY_MS = 400L
-        private const val MIN_BUFFER_MS = 10_000
-        private const val MAX_BUFFER_MS = 20_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 2_500
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 5_000
-        private const val TARGET_BUFFER_BYTES = 12 * 1024 * 1024
+        private const val BUFFERING_INDICATOR_DELAY_MS = 800L
+        private const val MIN_BUFFER_MS = 12_000
+        private const val MAX_BUFFER_MS = 30_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_000
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
+        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
         private const val MAX_VIDEO_WIDTH = 1920
         private const val MAX_VIDEO_HEIGHT = 1080
+        private const val MAX_VIDEO_BITRATE = 5_000_000
         private val SPEED_OPTIONS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         private val streamHttpClient: OkHttpClient by lazy { buildStreamHttpClient() }
 
         private fun buildStreamHttpClient(): OkHttpClient {
-            val builder = OkHttpClient.Builder()
+            return OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
+                .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
+                .retryOnConnectionFailure(true)
                 .followRedirects(true)
                 .followSslRedirects(true)
-
-            // Scoped solely to media stream playback so older Android TVs (e.g. Android 11)
-            // do not fail CertPathValidatorException on valid CDN root/intermediate CAs.
-            runCatching {
-                val trustAllManager = object : X509TrustManager {
-                    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-                    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
-                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-                }
-                val sslContext = SSLContext.getInstance("TLS")
-                sslContext.init(null, arrayOf<TrustManager>(trustAllManager), SecureRandom())
-                builder.sslSocketFactory(sslContext.socketFactory, trustAllManager)
-                builder.hostnameVerifier { _, _ -> true }
-            }
-            return builder.build()
+                .build()
         }
     }
 }

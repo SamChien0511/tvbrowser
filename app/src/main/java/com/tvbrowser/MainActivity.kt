@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     private var isEnteringFullscreen: Boolean = false
     private var pendingRendererRecovery: Boolean = false
     private var isWebViewDetached: Boolean = false
-    private var lastUrl: String = "https://ub1818.com"
+    private var lastUrl: String = "https://www.google.com"
     private var lastRendererCrashMs: Long = 0L
     private var lastAutofillToastMs: Long = 0L
 
@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
         initControllers()
         initLocalHttpServer()
 
-        val initialUrl = bookmarksManager.getBookmarks().firstOrNull()?.url ?: "https://ub1818.com"
+        val initialUrl = bookmarksManager.getBookmarks().firstOrNull()?.url ?: "https://www.google.com"
         lastUrl = initialUrl
         webView.loadUrl(initialUrl)
         toolbar.show(requestFocus = false, autoHide = true)

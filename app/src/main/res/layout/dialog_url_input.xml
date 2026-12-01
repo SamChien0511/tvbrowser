@@ -28,7 +28,7 @@
             android:layout_height="48dp"
             android:layout_marginBottom="16dp"
             android:background="@drawable/bg_url_pill"
-            android:hint="https://ub1818.com or search..."
+            android:hint="https://www.google.com or search..."
             android:imeOptions="actionGo"
             android:inputType="textUri|textNoSuggestions"
             android:paddingStart="14dp"

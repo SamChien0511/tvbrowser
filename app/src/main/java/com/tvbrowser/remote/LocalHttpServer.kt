@@ -410,8 +410,8 @@ class LocalHttpServer(
 
     <div class="section-title">Quick Launch</div>
     <div class="grid-2">
-      <button class="secondary" type="button" onclick="quickOpen('https://ub1818.com')">UB1818</button>
-      <button class="secondary" type="button" onclick="quickOpen('https://www.kubb.tv')">KUBB</button>
+      <button class="secondary" type="button" onclick="quickOpen('https://www.google.com')">Google</button>
+      <button class="secondary" type="button" onclick="quickOpen('https://www.wikipedia.org')">Wikipedia</button>
     </div>
 
     <div class="section-title">Remote Controls</div>

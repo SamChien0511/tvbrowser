@@ -47,8 +47,8 @@ class LocalHttpServerTest {
         val homeRes = httpGet("$baseUrl/")
         assertEquals(200, homeRes.first)
         assertTrue(homeRes.second.contains("TVBrowser Remote"))
-        assertTrue(homeRes.second.contains("https://ub1818.com"))
-        assertTrue(homeRes.second.contains("https://www.kubb.tv"))
+        assertTrue(homeRes.second.contains("https://www.google.com"))
+        assertTrue(homeRes.second.contains("https://www.wikipedia.org"))
 
         val healthRes = httpGet("$baseUrl/health")
         assertEquals(200, healthRes.first)
@@ -57,7 +57,7 @@ class LocalHttpServerTest {
         val navJsonRes = httpPost(
             "$baseUrl/navigate",
             "application/json",
-            """{"url":"https://www.kubb.tv"}"""
+            """{"url":"https://www.wikipedia.org"}"""
         )
         assertEquals(200, navJsonRes.first)
 
@@ -68,7 +68,7 @@ class LocalHttpServerTest {
         )
         assertEquals(200, navFormRes.first)
 
-        assertEquals(listOf("https://www.kubb.tv", "hello world"), navigated)
+        assertEquals(listOf("https://www.wikipedia.org", "hello world"), navigated)
 
         assertEquals(200, httpPost("$baseUrl/action", "application/json", """{"action":"back"}""").first)
         assertEquals(200, httpPost("$baseUrl/action", "application/json", """{"action":"forward"}""").first)
