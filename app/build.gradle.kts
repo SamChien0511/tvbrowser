@@ -14,14 +14,14 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.tvbrowser"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.samchiennet"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.2"
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.2.4"
     }
 
     signingConfigs {

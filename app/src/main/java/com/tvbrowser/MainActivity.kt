@@ -66,8 +66,13 @@ class MainActivity : AppCompatActivity() {
     private var pendingRendererRecovery: Boolean = false
     private var isWebViewDetached: Boolean = false
     private var lastUrl: String = "https://www.google.com"
+    private var persistedLastUrl: String? = null
     private var lastRendererCrashMs: Long = 0L
     private var lastAutofillToastMs: Long = 0L
+
+    private val appPrefs by lazy {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +83,14 @@ class MainActivity : AppCompatActivity() {
         initControllers()
         initLocalHttpServer()
 
-        val initialUrl = bookmarksManager.getBookmarks().firstOrNull()?.url ?: "https://www.google.com"
+        val savedLastUrl = appPrefs.getString(KEY_LAST_VISITED_URL, null)
+        val initialUrl = if (LastUrlHelper.isRestorableUrl(savedLastUrl)) {
+            val clean = savedLastUrl!!.trim()
+            persistedLastUrl = clean
+            clean
+        } else {
+            bookmarksManager.getBookmarks().firstOrNull()?.url ?: "https://www.google.com"
+        }
         lastUrl = initialUrl
         webView.loadUrl(initialUrl)
         toolbar.show(requestFocus = false, autoHide = true)
@@ -184,14 +196,16 @@ class MainActivity : AppCompatActivity() {
 
         webViewClient = BrowserWebViewClient(
             onPageStartedCallback = { url ->
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (LastUrlHelper.isRestorableUrl(url)) {
                     lastUrl = url
+                    persistLastUrl(url)
                 }
                 toolbar.updatePageInfo(webView.title.orEmpty(), url)
             },
             onPageFinishedCallback = { url, canGoBack, canGoForward ->
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (LastUrlHelper.isRestorableUrl(url)) {
                     lastUrl = url
+                    persistLastUrl(url)
                 }
                 toolbar.updatePageInfo(webView.title.orEmpty(), url)
                 toolbar.updateNavigationState(canGoBack, canGoForward)
@@ -691,8 +705,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun persistLastUrl(url: String?) {
+        val trimmed = url?.trim()
+        if (!LastUrlHelper.isRestorableUrl(trimmed)) return
+        if (trimmed == persistedLastUrl) return
+        persistedLastUrl = trimmed
+        appPrefs.edit().putString(KEY_LAST_VISITED_URL, trimmed).apply()
+    }
+
     override fun onPause() {
         cursorController.release()
+        persistLastUrl(lastUrl)
         if (nativePlayerView?.isPlayingActive() == true) {
             val pos = nativePlayerView?.releasePlayer() ?: 0.0
             exitNativePlayer(pos, resumeWebVideo = false)
@@ -723,5 +746,23 @@ class MainActivity : AppCompatActivity() {
             isWebViewDetached = true
         }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "tvbrowser_prefs"
+        private const val KEY_LAST_VISITED_URL = "last_visited_url"
+    }
+}
+
+object LastUrlHelper {
+    fun isRestorableUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase(java.util.Locale.US)
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            return false
+        }
+        val minLen = if (lower.startsWith("https://")) 8 else 7
+        return trimmed.length > minLen
     }
 }
