@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.tvbrowser.ui.FullscreenPlayerOverlayView
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -195,7 +196,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         val exoPlayerBuilder = ExoPlayer.Builder(context)
@@ -258,12 +259,16 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             if (isHls) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
 
+        val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(MAX_LOAD_RETRY_COUNT)
         val mediaSource = if (isHls) {
             HlsMediaSource.Factory(httpFactory)
                 .setAllowChunklessPreparation(true)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItem)
         } else {
-            DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
+            DefaultMediaSourceFactory(httpFactory)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
+                .createMediaSource(mediaItem)
         }
 
         val startMs = (startPositionSec * 1000.0).toLong().coerceAtLeast(0L)
@@ -459,11 +464,12 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         private const val TAG = "NativeVideoPlayer"
         private const val OSD_POLL_INTERVAL_MS = 500L
         private const val BUFFERING_INDICATOR_DELAY_MS = 800L
-        private const val MIN_BUFFER_MS = 12_000
-        private const val MAX_BUFFER_MS = 30_000
+        private const val MIN_BUFFER_MS = 4_000
+        private const val MAX_BUFFER_MS = 15_000
         private const val BUFFER_FOR_PLAYBACK_MS = 1_000
         private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
-        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
+        private const val TARGET_BUFFER_BYTES = 10 * 1024 * 1024
+        private const val MAX_LOAD_RETRY_COUNT = 5
         private const val MAX_VIDEO_WIDTH = 1920
         private const val MAX_VIDEO_HEIGHT = 1080
         private const val MAX_VIDEO_BITRATE = 5_000_000
@@ -473,8 +479,8 @@ class NativeVideoPlayerView @JvmOverloads constructor(
 
         private fun buildStreamHttpClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
                 .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
                 .retryOnConnectionFailure(true)
                 .followRedirects(true)

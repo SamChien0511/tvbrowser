@@ -319,6 +319,35 @@ object VideoRemoteControl {
         """.trimIndent()
     }
 
+    fun buildReleaseMediaBuffersScript(): String {
+        return """
+            (function() {
+                function releaseInDoc(doc) {
+                    if (!doc) return;
+                    var videos = doc.querySelectorAll('video');
+                    for (var i = 0; i < videos.length; i++) {
+                        try {
+                            var v = videos[i];
+                            v.pause();
+                            if (v.src && v.src.indexOf('blob:') === 0) {
+                                v.removeAttribute('src');
+                                v.load();
+                            }
+                        } catch (e) {}
+                    }
+                }
+                releaseInDoc(document);
+                var frames = document.querySelectorAll('iframe');
+                for (var j = 0; j < frames.length; j++) {
+                    try {
+                        var inner = frames[j].contentDocument || frames[j].contentWindow.document;
+                        if (inner) releaseInDoc(inner);
+                    } catch (e) {}
+                }
+            })();
+        """.trimIndent()
+    }
+
     fun buildPauseAndGetTimeScript(): String {
         return """
             (function() {
@@ -844,6 +873,10 @@ class VideoWebChromeClient(
 
     fun seekTo(webView: WebView, positionSeconds: Double) {
         webView.evaluateJavascript(VideoRemoteControl.buildSeekToScript(positionSeconds), null)
+    }
+
+    fun releaseWebVideoBuffers(webView: WebView) {
+        webView.evaluateJavascript(VideoRemoteControl.buildReleaseMediaBuffersScript(), null)
     }
 
     fun pauseAndReadWebVideoTime(webView: WebView, callback: (Double) -> Unit) {
