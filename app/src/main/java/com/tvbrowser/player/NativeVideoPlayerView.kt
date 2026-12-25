@@ -193,6 +193,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 BUFFER_FOR_PLAYBACK_MS,
                 BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )
+            .setBackBuffer(BACK_BUFFER_MS, false)
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
@@ -486,11 +487,12 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         private const val TAG = "NativeVideoPlayer"
         private const val OSD_POLL_INTERVAL_MS = 500L
         private const val BUFFERING_INDICATOR_DELAY_MS = 800L
-        private const val MIN_BUFFER_MS = 3_000
-        private const val MAX_BUFFER_MS = 10_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 500
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_500
-        private const val TARGET_BUFFER_BYTES = 10 * 1024 * 1024
+        private const val MIN_BUFFER_MS = 12_000
+        private const val MAX_BUFFER_MS = 25_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_500
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 5_000
+        private const val BACK_BUFFER_MS = 5_000
+        private const val TARGET_BUFFER_BYTES = 18 * 1024 * 1024
         private const val MAX_LOAD_RETRY_COUNT = 5
         private val SPEED_OPTIONS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
 
