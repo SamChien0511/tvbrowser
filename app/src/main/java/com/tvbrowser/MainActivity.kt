@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var persistedLastUrl: String? = null
     private var lastRendererCrashMs: Long = 0L
     private var lastAutofillToastMs: Long = 0L
+    private var preferSoftwareDecoder: Boolean = false
 
     private val appPrefs by lazy {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -82,6 +83,9 @@ class MainActivity : AppCompatActivity() {
         initViews()
         initControllers()
         initLocalHttpServer()
+
+        preferSoftwareDecoder = appPrefs.getBoolean(KEY_PREFER_SOFTWARE_DECODER, false)
+        toolbar.setDecoderMode(preferSoftwareDecoder)
 
         val savedLastUrl = appPrefs.getString(KEY_LAST_VISITED_URL, null)
         val initialUrl = if (LastUrlHelper.isRestorableUrl(savedLastUrl)) {
@@ -275,6 +279,16 @@ class MainActivity : AppCompatActivity() {
             override fun onUaToggled() {
                 val nextMode = webView.toggleUserAgent(reloadPage = true)
                 toolbar.setDesktopUserAgent(nextMode == BrowserWebView.UserAgentMode.DESKTOP)
+            }
+
+            override fun onDecoderModeToggled() {
+                setPreferSoftwareDecoder(!preferSoftwareDecoder)
+                val label = if (preferSoftwareDecoder) {
+                    "已切換為軟解（相容性優先，下次播放生效）"
+                } else {
+                    "已切換為硬解（效能優先，下次播放生效）"
+                }
+                Toast.makeText(this@MainActivity, label, Toast.LENGTH_SHORT).show()
             }
 
             override fun onFullscreenClicked() {
@@ -556,6 +570,10 @@ class MainActivity : AppCompatActivity() {
                 headers = stream.headers,
                 title = webView.title,
                 startPositionSec = startSec,
+                useSoftwareDecoder = preferSoftwareDecoder,
+                onDecoderModeChanged = { isSoftware ->
+                    setPreferSoftwareDecoder(isSoftware)
+                },
                 onExit = { lastPosSec ->
                     exitNativePlayer(lastPosSec, resumeWebVideo = false)
                 },
@@ -703,6 +721,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setPreferSoftwareDecoder(isSoftware: Boolean) {
+        preferSoftwareDecoder = isSoftware
+        appPrefs.edit().putBoolean(KEY_PREFER_SOFTWARE_DECODER, isSoftware).apply()
+        toolbar.setDecoderMode(isSoftware)
+    }
+
     private fun persistLastUrl(url: String?) {
         val trimmed = url?.trim()
         if (!LastUrlHelper.isRestorableUrl(trimmed)) return
@@ -751,6 +775,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS_NAME = "tvbrowser_prefs"
         private const val KEY_LAST_VISITED_URL = "last_visited_url"
+        private const val KEY_PREFER_SOFTWARE_DECODER = "prefer_software_decoder"
     }
 }
 

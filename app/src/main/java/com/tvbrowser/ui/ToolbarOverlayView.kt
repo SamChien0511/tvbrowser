@@ -29,6 +29,7 @@ class ToolbarOverlayView @JvmOverloads constructor(
         fun onQrInputClicked()
         fun onCursorModeToggled()
         fun onUaToggled()
+        fun onDecoderModeToggled() {}
         fun onFullscreenClicked() {}
         fun onVisibilityChanged(visible: Boolean) {}
     }
@@ -58,6 +59,7 @@ class ToolbarOverlayView @JvmOverloads constructor(
             binding.btnQrInput,
             binding.btnCursorMode,
             binding.btnUaToggle,
+            binding.btnDecoderMode,
             binding.btnFullscreen
         )
     }
@@ -115,6 +117,10 @@ class ToolbarOverlayView @JvmOverloads constructor(
         binding.btnUaToggle.setOnClickListener {
             resetAutoHideTimer()
             listener?.onUaToggled()
+        }
+        binding.btnDecoderMode.setOnClickListener {
+            resetAutoHideTimer()
+            listener?.onDecoderModeToggled()
         }
         binding.btnFullscreen.setOnClickListener {
             hide()
@@ -185,6 +191,16 @@ class ToolbarOverlayView @JvmOverloads constructor(
         } else {
             show(requestFocus = true, autoHide = autoHide)
         }
+    }
+
+    fun setDecoderMode(isSoftware: Boolean) {
+        binding.btnDecoderMode.text = if (isSoftware) "軟解" else "硬解"
+        binding.btnDecoderMode.setTextColor(
+            resources.getColor(
+                if (isSoftware) R.color.tv_focus_ring else R.color.tv_text_primary,
+                null
+            )
+        )
     }
 
     fun isToolbarVisible(): Boolean = visibility == View.VISIBLE

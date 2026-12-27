@@ -86,6 +86,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
     private var videoHeight: Int = 0
     private var onExitCallback: ((Double) -> Unit)? = null
     private var onErrorCallback: ((Throwable) -> Unit)? = null
+    private var onDecoderModeChangedCallback: ((Boolean) -> Unit)? = null
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -167,12 +168,16 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         headers: Map<String, String> = emptyMap(),
         title: String? = null,
         startPositionSec: Double = 0.0,
+        useSoftwareDecoder: Boolean = false,
+        onDecoderModeChanged: ((isSoftware: Boolean) -> Unit)? = null,
         onExit: (lastPositionSec: Double) -> Unit,
         onError: (Throwable) -> Unit
     ) {
         currentUrl = url
         currentHeaders = headers
         currentTitle = title?.takeIf { it.isNotBlank() }
+        decoderMode = if (useSoftwareDecoder) DecoderMode.SOFTWARE else DecoderMode.HARDWARE
+        onDecoderModeChangedCallback = onDecoderModeChanged
         onExitCallback = onExit
         onErrorCallback = onError
         hasRetriedSoftwareFallback = false
@@ -289,6 +294,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                     hasRetriedSoftwareFallback = true
                     val resumePos = currentPositionSeconds()
                     decoderMode = DecoderMode.SOFTWARE
+                    onDecoderModeChangedCallback?.invoke(true)
                     Toast.makeText(
                         context,
                         "硬體解碼失敗 (${error.errorCode})，自動切換軟解重試",
@@ -487,6 +493,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             DecoderMode.HARDWARE
         }
         hasRetriedSoftwareFallback = (decoderMode == DecoderMode.SOFTWARE)
+        onDecoderModeChangedCallback?.invoke(decoderMode == DecoderMode.SOFTWARE)
         val label = if (decoderMode == DecoderMode.SOFTWARE) "已切換為軟解模式" else "已切換為硬解模式"
         Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
         startPlaybackInternal(
@@ -531,6 +538,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         if (clearCallbacks) {
             onExitCallback = null
             onErrorCallback = null
+            onDecoderModeChangedCallback = null
             currentUrl = null
             currentHeaders = emptyMap()
         }
