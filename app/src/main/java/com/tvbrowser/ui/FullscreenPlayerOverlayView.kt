@@ -28,6 +28,7 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
         fun onSeekBy(deltaSeconds: Int)
         fun onSeekTo(positionSeconds: Double)
         fun onCycleSpeed()
+        fun onToggleDecoderMode() {}
         fun onExitFullscreen()
     }
 
@@ -56,6 +57,7 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
             binding.btnForward10,
             binding.btnForward30,
             binding.btnSpeed,
+            binding.btnDecoderMode,
             binding.btnExitFullscreen
         )
     }
@@ -100,6 +102,10 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
         binding.btnSpeed.setOnClickListener {
             resetAutoHideTimer()
             listener?.onCycleSpeed()
+        }
+        binding.btnDecoderMode.setOnClickListener {
+            resetAutoHideTimer()
+            listener?.onToggleDecoderMode()
         }
         binding.btnExitFullscreen.setOnClickListener {
             cancelAutoHideTimer()
@@ -171,6 +177,14 @@ class FullscreenPlayerOverlayView @JvmOverloads constructor(
 
     fun setTitle(title: String?) {
         binding.tvVideoTitle.text = title?.takeIf { it.isNotBlank() } ?: "Fullscreen Video"
+    }
+
+    fun setDecoderMode(isSoftware: Boolean) {
+        binding.btnDecoderMode.text = if (isSoftware) "軟解" else "硬解"
+    }
+
+    fun setDecoderToggleVisible(visible: Boolean) {
+        binding.btnDecoderMode.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     fun show(requestFocus: Boolean = true, autoHide: Boolean = true) {

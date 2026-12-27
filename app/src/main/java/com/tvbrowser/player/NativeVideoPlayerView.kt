@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -16,6 +17,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -28,10 +30,15 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.tvbrowser.ui.FullscreenPlayerOverlayView
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -63,9 +70,18 @@ class NativeVideoPlayerView @JvmOverloads constructor(
     }
     private val osdOverlay = FullscreenPlayerOverlayView(context)
 
+    enum class DecoderMode {
+        HARDWARE,
+        SOFTWARE
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private var currentTitle: String? = null
+    private var currentUrl: String? = null
+    private var currentHeaders: Map<String, String> = emptyMap()
+    private var decoderMode: DecoderMode = DecoderMode.HARDWARE
+    private var hasRetriedSoftwareFallback: Boolean = false
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
     private var onExitCallback: ((Double) -> Unit)? = null
@@ -136,6 +152,10 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 syncOsdState(activePlayer)
             }
 
+            override fun onToggleDecoderMode() {
+                toggleDecoderMode()
+            }
+
             override fun onExitFullscreen() {
                 requestExit()
             }
@@ -150,11 +170,29 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         onExit: (lastPositionSec: Double) -> Unit,
         onError: (Throwable) -> Unit
     ) {
-        releasePlayerInternal()
+        currentUrl = url
+        currentHeaders = headers
         currentTitle = title?.takeIf { it.isNotBlank() }
-        osdOverlay.setTitle(currentTitle)
         onExitCallback = onExit
         onErrorCallback = onError
+        hasRetriedSoftwareFallback = false
+        startPlaybackInternal(
+            url = url,
+            headers = headers,
+            title = currentTitle,
+            startPositionSec = startPositionSec
+        )
+    }
+
+    private fun startPlaybackInternal(
+        url: String,
+        headers: Map<String, String>,
+        title: String?,
+        startPositionSec: Double
+    ) {
+        releasePlayerInternal(clearCallbacks = false)
+        osdOverlay.setTitle(title)
+        osdOverlay.setDecoderMode(decoderMode == DecoderMode.SOFTWARE)
         videoWidth = 0
         videoHeight = 0
         bufferingIndicator.visibility = View.VISIBLE
@@ -179,13 +217,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             httpFactory.setDefaultRequestProperties(filteredHeaders)
         }
 
-        val trackSelector = DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setMaxVideoSize(MAX_VIDEO_WIDTH, MAX_VIDEO_HEIGHT)
-                    .setMaxVideoBitrate(MAX_VIDEO_BITRATE)
-            )
-        }
+        val trackSelector = DefaultTrackSelector(context)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -194,11 +226,16 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 BUFFER_FOR_PLAYBACK_MS,
                 BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )
+            .setBackBuffer(BACK_BUFFER_MS, false)
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
-        val exoPlayerBuilder = ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(buildMediaCodecSelector(decoderMode))
+
+        val exoPlayerBuilder = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
@@ -244,7 +281,30 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
+                Log.e(TAG, "ExoPlayer error (${error.errorCode}/${error.errorCodeName}) mode=$decoderMode: ${error.message}", error)
+                if (!hasRetriedSoftwareFallback &&
+                    decoderMode == DecoderMode.HARDWARE &&
+                    DecoderPreferenceHelper.shouldFallbackToSoftware(error.errorCode)
+                ) {
+                    hasRetriedSoftwareFallback = true
+                    val resumePos = currentPositionSeconds()
+                    decoderMode = DecoderMode.SOFTWARE
+                    Toast.makeText(
+                        context,
+                        "硬體解碼失敗 (${error.errorCode})，自動切換軟解重試",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    val urlToRetry = currentUrl
+                    if (!urlToRetry.isNullOrBlank()) {
+                        startPlaybackInternal(
+                            url = urlToRetry,
+                            headers = currentHeaders,
+                            title = currentTitle,
+                            startPositionSec = resumePos
+                        )
+                        return
+                    }
+                }
                 bufferingIndicator.visibility = View.GONE
                 val callback = onErrorCallback
                 releasePlayerInternal()
@@ -258,12 +318,16 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             if (isHls) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
 
+        val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(MAX_LOAD_RETRY_COUNT)
         val mediaSource = if (isHls) {
             HlsMediaSource.Factory(httpFactory)
-                .setAllowChunklessPreparation(true)
+                .setAllowChunklessPreparation(false)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItem)
         } else {
-            DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
+            DefaultMediaSourceFactory(httpFactory)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
+                .createMediaSource(mediaItem)
         }
 
         val startMs = (startPositionSec * 1000.0).toLong().coerceAtLeast(0L)
@@ -414,13 +478,62 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         callback?.invoke(lastPos)
     }
 
-    private fun releasePlayerInternal() {
+    private fun toggleDecoderMode() {
+        val urlToReload = currentUrl ?: return
+        val resumePos = currentPositionSeconds()
+        decoderMode = if (decoderMode == DecoderMode.HARDWARE) {
+            DecoderMode.SOFTWARE
+        } else {
+            DecoderMode.HARDWARE
+        }
+        hasRetriedSoftwareFallback = (decoderMode == DecoderMode.SOFTWARE)
+        val label = if (decoderMode == DecoderMode.SOFTWARE) "已切換為軟解模式" else "已切換為硬解模式"
+        Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+        startPlaybackInternal(
+            url = urlToReload,
+            headers = currentHeaders,
+            title = currentTitle,
+            startPositionSec = resumePos
+        )
+    }
+
+    private fun buildMediaCodecSelector(mode: DecoderMode): MediaCodecSelector {
+        if (mode == DecoderMode.HARDWARE) {
+            return MediaCodecSelector.DEFAULT
+        }
+        return MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val all = MediaCodecUtil.getDecoderInfos(
+                mimeType,
+                requiresSecureDecoder,
+                requiresTunnelingDecoder
+            )
+            if (!MimeTypes.isVideo(mimeType)) {
+                all
+            } else {
+                val (software, other) = all.partition { isSoftwareCodecInfo(it) }
+                software + other
+            }
+        }
+    }
+
+    private fun isSoftwareCodecInfo(info: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.softwareOnly) {
+            return true
+        }
+        return DecoderPreferenceHelper.isSoftwareCodecName(info.name)
+    }
+
+    private fun releasePlayerInternal(clearCallbacks: Boolean = true) {
         stopOsdPolling()
         mainHandler.removeCallbacks(showBufferingRunnable)
         osdOverlay.hide()
         bufferingIndicator.visibility = View.GONE
-        onExitCallback = null
-        onErrorCallback = null
+        if (clearCallbacks) {
+            onExitCallback = null
+            onErrorCallback = null
+            currentUrl = null
+            currentHeaders = emptyMap()
+        }
         player?.let { activePlayer ->
             activePlayer.clearVideoSurfaceView(surfaceView)
             activePlayer.release()
@@ -459,27 +572,43 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         private const val TAG = "NativeVideoPlayer"
         private const val OSD_POLL_INTERVAL_MS = 500L
         private const val BUFFERING_INDICATOR_DELAY_MS = 800L
-        private const val MIN_BUFFER_MS = 12_000
-        private const val MAX_BUFFER_MS = 30_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 1_000
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
-        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
-        private const val MAX_VIDEO_WIDTH = 1920
-        private const val MAX_VIDEO_HEIGHT = 1080
-        private const val MAX_VIDEO_BITRATE = 5_000_000
+        private const val MIN_BUFFER_MS = 8_000
+        private const val MAX_BUFFER_MS = 20_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_500
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_500
+        private const val BACK_BUFFER_MS = 5_000
+        private const val TARGET_BUFFER_BYTES = 16 * 1024 * 1024
+        private const val MAX_LOAD_RETRY_COUNT = 5
         private val SPEED_OPTIONS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         private val streamHttpClient: OkHttpClient by lazy { buildStreamHttpClient() }
 
         private fun buildStreamHttpClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
                 .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
                 .retryOnConnectionFailure(true)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()
         }
+    }
+}
+
+object DecoderPreferenceHelper {
+    fun isSoftwareCodecName(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
+        val lower = name.lowercase()
+        return lower.startsWith("omx.google.") ||
+            lower.startsWith("c2.android.") ||
+            lower.contains(".sw.") ||
+            lower.contains("ffmpeg")
+    }
+
+    fun shouldFallbackToSoftware(errorCode: Int): Boolean {
+        return errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
     }
 }

@@ -546,6 +546,8 @@ class MainActivity : AppCompatActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             setNativeImmersiveMode(enabled = true)
 
+            videoChromeClient.releaseWebVideoBuffers(webView)
+            webView.clearCache(false)
             webView.onPause()
             webView.pauseTimers()
 
@@ -558,22 +560,18 @@ class MainActivity : AppCompatActivity() {
                     exitNativePlayer(lastPosSec, resumeWebVideo = false)
                 },
                 onError = { err ->
-                    Log.w("TVBrowser", "Native player fallback", err)
-                    exitNativePlayer(startSec, resumeWebVideo = true)
-                    if (fallbackToWebFullscreen) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "原生播放器無法載入，改用網頁全螢幕",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        videoChromeClient.requestVideoFullscreen(webView) {
-                            Toast.makeText(
-                                this@MainActivity,
-                                R.string.msg_no_fullscreen_video,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                    Log.w("TVBrowser", "Native player error", err)
+                    exitNativePlayer(startSec, resumeWebVideo = false)
+                    val msg = if (err is androidx.media3.common.PlaybackException) {
+                        "播放失敗 (${err.errorCode})：${err.errorCodeName}"
+                    } else {
+                        "串流無法載入，請稍候重試"
                     }
+                    Toast.makeText(
+                        this@MainActivity,
+                        msg,
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             )
         }
@@ -721,6 +719,8 @@ class MainActivity : AppCompatActivity() {
             exitNativePlayer(pos, resumeWebVideo = false)
         }
         if (!isWebViewDetached) {
+            videoChromeClient.releaseWebVideoBuffers(webView)
+            webView.clearCache(false)
             webView.onPause()
             webView.pauseTimers()
         }
