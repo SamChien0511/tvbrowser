@@ -29,14 +29,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.LoadEventInfo
-import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import java.io.IOException
 import com.tvbrowser.ui.FullscreenPlayerOverlayView
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -184,7 +179,13 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             httpFactory.setDefaultRequestProperties(filteredHeaders)
         }
 
-        val trackSelector = DefaultTrackSelector(context)
+        val trackSelector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setMaxVideoSize(MAX_VIDEO_WIDTH, MAX_VIDEO_HEIGHT)
+                    .setMaxVideoBitrate(MAX_VIDEO_BITRATE)
+            )
+        }
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -193,9 +194,8 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 BUFFER_FOR_PLAYBACK_MS,
                 BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )
-            .setBackBuffer(BACK_BUFFER_MS, false)
             .setTargetBufferBytes(TARGET_BUFFER_BYTES)
-            .setPrioritizeTimeOverSizeThresholds(false)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val exoPlayerBuilder = ExoPlayer.Builder(context)
@@ -218,14 +218,6 @@ class NativeVideoPlayerView @JvmOverloads constructor(
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                val stateName = when (playbackState) {
-                    Player.STATE_IDLE -> "IDLE"
-                    Player.STATE_BUFFERING -> "BUFFERING"
-                    Player.STATE_READY -> "READY"
-                    Player.STATE_ENDED -> "ENDED"
-                    else -> playbackState.toString()
-                }
-                Log.i(TAG, "state=$stateName playWhenReady=${exoPlayer.playWhenReady} bufMs=${exoPlayer.totalBufferedDuration}")
                 mainHandler.removeCallbacks(showBufferingRunnable)
                 if (playbackState == Player.STATE_BUFFERING && exoPlayer.playWhenReady) {
                     mainHandler.postDelayed(showBufferingRunnable, BUFFERING_INDICATOR_DELAY_MS)
@@ -245,7 +237,6 @@ class NativeVideoPlayerView @JvmOverloads constructor(
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    Log.i(TAG, "videoSize=${videoSize.width}x${videoSize.height}")
                     videoWidth = videoSize.width
                     videoHeight = videoSize.height
                     updateSurfaceAspectRatio()
@@ -261,37 +252,18 @@ class NativeVideoPlayerView @JvmOverloads constructor(
             }
         })
 
-        exoPlayer.addAnalyticsListener(object : AnalyticsListener {
-            override fun onLoadError(
-                eventTime: AnalyticsListener.EventTime,
-                loadEventInfo: LoadEventInfo,
-                mediaLoadData: MediaLoadData,
-                error: IOException,
-                wasCanceled: Boolean
-            ) {
-                if (!wasCanceled) {
-                    Log.w(TAG, "loadError dataType=${mediaLoadData.dataType} uri=${loadEventInfo.uri.host}: ${error.message}")
-                }
-            }
-        })
-
         val isHls = url.contains(".m3u8", ignoreCase = true)
-        Log.i(TAG, "play isHls=$isHls host=${runCatching { android.net.Uri.parse(url).host }.getOrNull()}")
         val mediaItem = MediaItem.Builder().apply {
             setUri(url)
             if (isHls) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
 
-        val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(MAX_LOAD_RETRY_COUNT)
         val mediaSource = if (isHls) {
             HlsMediaSource.Factory(httpFactory)
-                .setAllowChunklessPreparation(false)
-                .setLoadErrorHandlingPolicy(loadErrorPolicy)
+                .setAllowChunklessPreparation(true)
                 .createMediaSource(mediaItem)
         } else {
-            DefaultMediaSourceFactory(httpFactory)
-                .setLoadErrorHandlingPolicy(loadErrorPolicy)
-                .createMediaSource(mediaItem)
+            DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
         }
 
         val startMs = (startPositionSec * 1000.0).toLong().coerceAtLeast(0L)
@@ -488,20 +460,21 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         private const val OSD_POLL_INTERVAL_MS = 500L
         private const val BUFFERING_INDICATOR_DELAY_MS = 800L
         private const val MIN_BUFFER_MS = 12_000
-        private const val MAX_BUFFER_MS = 25_000
-        private const val BUFFER_FOR_PLAYBACK_MS = 1_500
-        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 5_000
-        private const val BACK_BUFFER_MS = 5_000
-        private const val TARGET_BUFFER_BYTES = 18 * 1024 * 1024
-        private const val MAX_LOAD_RETRY_COUNT = 5
+        private const val MAX_BUFFER_MS = 30_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_000
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
+        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
+        private const val MAX_VIDEO_WIDTH = 1920
+        private const val MAX_VIDEO_HEIGHT = 1080
+        private const val MAX_VIDEO_BITRATE = 5_000_000
         private val SPEED_OPTIONS = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
 
         private val streamHttpClient: OkHttpClient by lazy { buildStreamHttpClient() }
 
         private fun buildStreamHttpClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
                 .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
                 .retryOnConnectionFailure(true)
                 .followRedirects(true)
