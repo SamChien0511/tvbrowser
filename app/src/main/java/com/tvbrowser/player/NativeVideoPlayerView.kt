@@ -1,6 +1,7 @@
 package com.tvbrowser.player
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -77,6 +78,7 @@ class NativeVideoPlayerView @JvmOverloads constructor(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
+    private var decoderFallbackDialog: AlertDialog? = null
     private var currentTitle: String? = null
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -289,27 +291,23 @@ class NativeVideoPlayerView @JvmOverloads constructor(
                 Log.e(TAG, "ExoPlayer error (${error.errorCode}/${error.errorCodeName}) mode=$decoderMode: ${error.message}", error)
                 if (!hasRetriedSoftwareFallback &&
                     decoderMode == DecoderMode.HARDWARE &&
-                    DecoderPreferenceHelper.shouldFallbackToSoftware(error.errorCode)
+                    DecoderPreferenceHelper.shouldFallbackToSoftware(error.errorCode) &&
+                    !currentUrl.isNullOrBlank()
                 ) {
                     hasRetriedSoftwareFallback = true
                     val resumePos = currentPositionSeconds()
-                    decoderMode = DecoderMode.SOFTWARE
-                    onDecoderModeChangedCallback?.invoke(true)
-                    Toast.makeText(
-                        context,
-                        "硬體解碼失敗 (${error.errorCode})，自動切換軟解重試",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    val urlToRetry = currentUrl
-                    if (!urlToRetry.isNullOrBlank()) {
-                        startPlaybackInternal(
-                            url = urlToRetry,
-                            headers = currentHeaders,
-                            title = currentTitle,
-                            startPositionSec = resumePos
-                        )
-                        return
-                    }
+                    val urlToRetry = currentUrl!!
+                    val headersToRetry = currentHeaders
+                    val titleToRetry = currentTitle
+                    releasePlayerInternal(clearCallbacks = false)
+                    promptSwitchToSoftwareDecoder(
+                        error = error,
+                        url = urlToRetry,
+                        headers = headersToRetry,
+                        title = titleToRetry,
+                        resumePosSec = resumePos
+                    )
+                    return
                 }
                 bufferingIndicator.visibility = View.GONE
                 val callback = onErrorCallback
@@ -530,9 +528,54 @@ class NativeVideoPlayerView @JvmOverloads constructor(
         return DecoderPreferenceHelper.isSoftwareCodecName(info.name)
     }
 
+    private fun promptSwitchToSoftwareDecoder(
+        error: PlaybackException,
+        url: String,
+        headers: Map<String, String>,
+        title: String?,
+        resumePosSec: Double
+    ) {
+        decoderFallbackDialog?.dismiss()
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("硬體解碼失敗 (${error.errorCode})")
+            .setMessage("目前裝置的硬體解碼器無法播放此串流，是否切換為「軟解模式」重試？\n（切換後會記住此設定，之後也可從工具列改回硬解）")
+            .setPositiveButton("切換軟解重試") { _, _ ->
+                decoderFallbackDialog = null
+                decoderMode = DecoderMode.SOFTWARE
+                onDecoderModeChangedCallback?.invoke(true)
+                currentUrl = url
+                currentHeaders = headers
+                currentTitle = title
+                startPlaybackInternal(
+                    url = url,
+                    headers = headers,
+                    title = title,
+                    startPositionSec = resumePosSec
+                )
+            }
+            .setNegativeButton("取消返回") { _, _ ->
+                decoderFallbackDialog = null
+                val callback = onErrorCallback
+                releasePlayerInternal()
+                callback?.invoke(error)
+            }
+            .setOnCancelListener {
+                decoderFallbackDialog = null
+                val callback = onErrorCallback
+                releasePlayerInternal()
+                callback?.invoke(error)
+            }
+            .create()
+        decoderFallbackDialog = dialog
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+    }
+
     private fun releasePlayerInternal(clearCallbacks: Boolean = true) {
         stopOsdPolling()
         mainHandler.removeCallbacks(showBufferingRunnable)
+        decoderFallbackDialog?.dismiss()
+        decoderFallbackDialog = null
         osdOverlay.hide()
         bufferingIndicator.visibility = View.GONE
         if (clearCallbacks) {
