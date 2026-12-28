@@ -33,6 +33,7 @@ class LocalHttpServer(
 
     interface RemoteCommandListener {
         fun onNavigate(input: String)
+        fun onTypeText(text: String) {}
         fun onAction(action: RemoteAction)
     }
 
@@ -132,6 +133,9 @@ class LocalHttpServer(
                     request.method == "POST" && request.path == "/navigate" -> {
                         handleNavigate(out, request.body, request.contentType)
                     }
+                    request.method == "POST" && request.path == "/type" -> {
+                        handleType(out, request.body, request.contentType)
+                    }
                     request.method == "POST" && request.path == "/action" -> {
                         handleAction(out, request.body, request.contentType)
                     }
@@ -169,6 +173,29 @@ class LocalHttpServer(
             200,
             "application/json; charset=utf-8",
             """{"ok":true,"input":"${escapeJson(trimmed)}"}"""
+        )
+    }
+
+    private fun handleType(out: OutputStream, body: String, contentType: String) {
+        val value = extractParam(body, contentType, "text")
+            ?: extractParam(body, contentType, "input")
+            ?: extractParam(body, contentType, "value")
+        val text = value.orEmpty()
+        if (text.isEmpty()) {
+            writeResponse(
+                out,
+                400,
+                "application/json; charset=utf-8",
+                """{"ok":false,"error":"Missing text parameter"}"""
+            )
+            return
+        }
+        listener?.onTypeText(text)
+        writeResponse(
+            out,
+            200,
+            "application/json; charset=utf-8",
+            """{"ok":true,"text":"${escapeJson(text)}"}"""
         )
     }
 
@@ -396,16 +423,20 @@ class LocalHttpServer(
     .section-title { margin: 18px 0 10px; font-size: 13px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .secondary { background: #334155; }
+    .accent-green { background: #10b981; }
     .status { margin-top: 14px; min-height: 20px; font-size: 13px; color: #60a5fa; text-align: center; }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>TVBrowser Remote</h1>
-    <p>Send a URL or search query directly to your TV.</p>
+    <p>Send a URL, search query, or type text into the focused TV input box.</p>
     <form onsubmit="sendUrl(event)">
-      <input id="urlInput" type="text" placeholder="https://... or search keywords" autocomplete="off" autocapitalize="none" />
-      <button class="full" type="submit">Send to TV</button>
+      <input id="urlInput" type="text" placeholder="URL, search keywords, or text to type" autocomplete="off" autocapitalize="none" />
+      <div class="grid-2">
+        <button type="submit">Go / Search</button>
+        <button class="accent-green" type="button" onclick="sendText()">Type in TV Box</button>
+      </div>
     </form>
 
     <div class="section-title">Quick Launch</div>
@@ -433,6 +464,13 @@ class LocalHttpServer(
       const val = input.value.trim();
       if (!val) return;
       await postJson('/navigate', { url: val }, 'Sent: ' + val);
+      input.value = '';
+    }
+    async function sendText() {
+      const input = document.getElementById('urlInput');
+      const val = input.value;
+      if (!val) return;
+      await postJson('/type', { text: val }, 'Typed into TV input: ' + val);
       input.value = '';
     }
     async function quickOpen(url) {

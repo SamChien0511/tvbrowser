@@ -351,6 +351,25 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                override fun onTypeText(text: String) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || isWebViewDetached) return@runOnUiThread
+                        qrInputDialog?.updateStatus("Typing into TV input...")
+                        qrInputDialog?.dismiss()
+                        toolbar.hide()
+                        webView.requestFocus()
+                        webView.evaluateJavascript(WebInputInjector.buildFocusInputScript(text)) { result ->
+                            val clean = result?.trim()?.removeSurrounding("\"")
+                            val msg = if (clean == "ok") {
+                                "已將文字填入電視焦點輸入框"
+                            } else {
+                                "找不到焦點輸入框，請先點選網頁上的輸入欄位"
+                            }
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
                 override fun onAction(action: LocalHttpServer.RemoteAction) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -789,5 +808,54 @@ object LastUrlHelper {
         }
         val minLen = if (lower.startsWith("https://")) 8 else 7
         return trimmed.length > minLen
+    }
+}
+
+object WebInputInjector {
+    fun buildFocusInputScript(text: String): String {
+        val escaped = PasswordAutofillScript.escapeJsString(text)
+        return """
+            (function() {
+                var doc = document;
+                var el = doc.activeElement;
+                while (el && el.tagName && el.tagName.toLowerCase() === 'iframe') {
+                    try {
+                        var innerDoc = el.contentDocument || (el.contentWindow && el.contentWindow.document);
+                        if (!innerDoc || !innerDoc.activeElement) break;
+                        doc = innerDoc;
+                        el = innerDoc.activeElement;
+                    } catch (e) {
+                        break;
+                    }
+                }
+                if (!el) return 'no_focus';
+                var tag = (el.tagName || '').toLowerCase();
+                var textVal = '$escaped';
+                if (tag === 'input' || tag === 'textarea') {
+                    var type = (el.type || 'text').toLowerCase();
+                    if (tag === 'input' && (type === 'button' || type === 'submit' || type === 'checkbox' || type === 'radio' || type === 'hidden' || type === 'file')) {
+                        return 'no_focus';
+                    }
+                    var proto = tag === 'textarea'
+                        ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
+                        : window.HTMLInputElement && window.HTMLInputElement.prototype;
+                    var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && desc.set) {
+                        desc.set.call(el, textVal);
+                    } else {
+                        el.value = textVal;
+                    }
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                    return 'ok';
+                }
+                if (el.isContentEditable) {
+                    el.textContent = textVal;
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    return 'ok';
+                }
+                return 'no_focus';
+            })();
+        """.trimIndent()
     }
 }

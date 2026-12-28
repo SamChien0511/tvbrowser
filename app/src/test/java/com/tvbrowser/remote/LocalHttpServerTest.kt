@@ -23,6 +23,7 @@ class LocalHttpServerTest {
     @Test
     fun servesMobileHtmlAndHandlesNavigateAndActionRequests() {
         val navigated = CopyOnWriteArrayList<String>()
+        val typed = CopyOnWriteArrayList<String>()
         val actions = CopyOnWriteArrayList<LocalHttpServer.RemoteAction>()
 
         val instance = LocalHttpServer(
@@ -30,6 +31,10 @@ class LocalHttpServerTest {
             listener = object : LocalHttpServer.RemoteCommandListener {
                 override fun onNavigate(input: String) {
                     navigated.add(input)
+                }
+
+                override fun onTypeText(text: String) {
+                    typed.add(text)
                 }
 
                 override fun onAction(action: LocalHttpServer.RemoteAction) {
@@ -49,6 +54,8 @@ class LocalHttpServerTest {
         assertTrue(homeRes.second.contains("TVBrowser Remote"))
         assertTrue(homeRes.second.contains("https://www.google.com"))
         assertTrue(homeRes.second.contains("https://www.wikipedia.org"))
+        assertTrue(homeRes.second.contains("/type"))
+        assertTrue(homeRes.second.contains("Type in TV Box"))
 
         val healthRes = httpGet("$baseUrl/health")
         assertEquals(200, healthRes.first)
@@ -69,6 +76,10 @@ class LocalHttpServerTest {
         assertEquals(200, navFormRes.first)
 
         assertEquals(listOf("https://www.wikipedia.org", "hello world"), navigated)
+
+        assertEquals(200, httpPost("$baseUrl/type", "application/json", """{"text":"my secret 123"}""").first)
+        assertEquals(400, httpPost("$baseUrl/type", "application/json", """{"text":""}""").first)
+        assertEquals(listOf("my secret 123"), typed)
 
         assertEquals(200, httpPost("$baseUrl/action", "application/json", """{"action":"back"}""").first)
         assertEquals(200, httpPost("$baseUrl/action", "application/json", """{"action":"forward"}""").first)
